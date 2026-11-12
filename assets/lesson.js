@@ -4,6 +4,10 @@ const pages=[...document.querySelectorAll('[data-page]')];
 let page=1,openPages=code?[]:pages.map((_,index)=>index+1),teacher=false,unavailable=false,polling=false,practiceFrame=null,boardFrame=null,demoActive=false;
 async function request(url,options={}){const r=await fetch(url,{...options,cache:'no-store',signal:AbortSignal.timeout(7000)});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'연결을 확인해 주세요.'),{status:r.status});return data}
 const allowed=n=>!unavailable&&(teacher||openPages.includes(n));
+// Remember the page per class code so a reload returns to where the student was.
+const pageKey=/^[A-F0-9]{6}$/.test(code)?'grade1-lesson-page:'+code+(wantTeacher?':teacher':''):null;
+function savePage(){if(pageKey)try{localStorage.setItem(pageKey,String(page))}catch{}}
+if(pageKey)try{const saved=Number(localStorage.getItem(pageKey));if(Number.isInteger(saved)&&saved>=1&&saved<=pages.length)page=saved}catch{}
 
 // Load the bundled MIT QR encoder only when a teacher opens the dialog.
 const qrDialog=$('room-qr-dialog');
@@ -80,7 +84,7 @@ function render(){
  if(visible&&page===5&&!practiceFrame){practiceFrame=document.createElement('iframe');practiceFrame.id='practice';practiceFrame.title='AI와 게임 수정하기';practiceFrame.allow='microphone';practiceFrame.src='/practice/index.html?course=1'+(code?'&room='+encodeURIComponent(code):'');practiceFrame.onload=()=>sendPractice(allowed(page)&&page===5);pages[4].append(practiceFrame)}
  sendPractice(visible&&page===5);showBoard(visible&&page===6);document.title=(visible?pages[page-1].getAttribute('aria-label'):'수업 대기')+' · AI 셰르파';
 }
-function move(direction){const target=neighboring(direction);if(target===null)return;page=target;render()}
+function move(direction){const target=neighboring(direction);if(target===null)return;page=target;savePage();render()}
 $('previous').onclick=()=>move(-1);$('next').onclick=()=>move(1);
 $('jump').onclick=()=>{$('demo-game').contentWindow.postMessage({channel:'lounge-dino',command:'tap'},'*');$('demo-game').focus()};$('restart').onclick=()=>{$('demo-game').src='/original-game.html'};
 window.addEventListener('message',e=>{if(e.source===$('demo-game').contentWindow&&e.data?.channel==='lounge-dino'&&[-1,1].includes(e.data.navigate))move(e.data.navigate)});
