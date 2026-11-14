@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),code=(params.get('room')||'').toUpperCase(),wantTeacher=params.get('role')==='teacher';
 const pages=[...document.querySelectorAll('[data-page]')];
-let page=1,openPages=code?[]:pages.map((_,index)=>index+1),teacher=false,unavailable=false,polling=false,practiceFrame=null,boardFrame=null,demoActive=false;
+let page=1,openPages=code?[]:pages.map((_,index)=>index+1),openStages=[1,2,3,4,5,6,7,8,9],teacher=false,unavailable=false,polling=false,practiceFrame=null,boardFrame=null,demoActive=false,storageCleaned=false;
+let drawingAllowed=true;
 async function request(url,options={}){const r=await fetch(url,{...options,cache:'no-store',signal:AbortSignal.timeout(7000)});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'연결을 확인해 주세요.'),{status:r.status});return data}
 const allowed=n=>!unavailable&&(teacher||openPages.includes(n));
 // Remember the page per class code so a reload returns to where the student was.
@@ -11,7 +12,9 @@ if(pageKey)try{const saved=Number(localStorage.getItem(pageKey));if(Number.isInt
 
 // Load the bundled MIT QR encoder only when a teacher opens the dialog.
 const qrDialog=$('room-qr-dialog');
-let qrLibraryPromise;
+// Same destination as the satisfaction survey link in board.html.
+const surveyUrl='https://m.site.naver.com/2kanD';
+let qrLibraryPromise,qrTrigger='show-room-qr',surveyQr=false;
 function loadQrLibrary(){
  if(typeof window.qrcode==='function')return Promise.resolve(window.qrcode);
  if(!qrLibraryPromise)qrLibraryPromise=new Promise((resolve,reject)=>{
@@ -31,38 +34,43 @@ function fitRoomQr(){
  const overflow=card.getBoundingClientRect().height-(qrDialog.clientHeight-32);
  if(overflow>0)qrImage.style.width=Math.max(64,qrImage.getBoundingClientRect().width-overflow)+'px';
 }
-function closeRoomQr(){qrDialog.close();$('show-room-qr').focus()}
-$('show-room-qr').onclick=async()=>{
- if(!teacher||!code||unavailable||qrDialog.open)return;
+function closeRoomQr(){qrDialog.close();$(qrTrigger).focus()}
+async function openRoomQr(survey=false){
+ if(!teacher||(!survey&&(!code||unavailable))||qrDialog.open)return;
+ surveyQr=survey;qrTrigger=survey?'show-survey-qr':'show-room-qr';
  window.releaseLessonDuck?.();
- $('room-qr-title').textContent=$('room-name').textContent;
- $('room-qr-code').textContent='코드 '+code;
+ $('room-qr-title').textContent=survey?'만족도 조사':$('room-name').textContent;
+ $('room-qr-code').textContent=survey?'':'코드 '+code;
+ $('room-qr-code').hidden=survey;
+ $('room-qr-hint').textContent=survey?'카메라로 찍어 주세요':'카메라로 찍으면 바로 들어와요';
+ $('room-qr-image').setAttribute('aria-label',survey?'만족도 조사 QR 코드':'학생 입장 QR 코드');
  $('room-qr-image').replaceChildren();
  $('room-qr-status').textContent='QR을 준비하고 있어요.';$('room-qr-status').hidden=false;
  qrDialog.showModal();fitRoomQr();
  try{
   const makeQr=await loadQrLibrary();
   const studentUrl=new URL('/lesson',location.origin);studentUrl.searchParams.set('room',code);
-  const qr=makeQr(0,'M');qr.addData(studentUrl.href);qr.make();
+  const qr=makeQr(0,'M');qr.addData(survey?surveyUrl:studentUrl.href);qr.make();
   // cellSize 1 + margin 4 gives an exact four-module white quiet zone.
   $('room-qr-image').innerHTML=qr.createSvgTag({cellSize:1,margin:4,scalable:true});
   $('room-qr-status').hidden=true;
  }catch(error){$('room-qr-status').textContent=error.message}
  if(qrDialog.open)fitRoomQr();
-};
+}
+$('show-room-qr').onclick=()=>openRoomQr();
+$('show-survey-qr').onclick=()=>openRoomQr(true);
 $('close-room-qr').onclick=closeRoomQr;
-qrDialog.addEventListener('click',event=>{if(event.target===qrDialog)closeRoomQr()});
-qrDialog.addEventListener('cancel',event=>{event.preventDefault();closeRoomQr()});
+qrDialog.addEventListener('cancel',event=>event.preventDefault());
 window.addEventListener('resize',()=>{if(qrDialog.open)fitRoomQr()});
 // Capture before lesson/game shortcuts; the native dialog keeps background controls inert.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
  if(!qrDialog.open)return;
  event.stopImmediatePropagation();
- if(type==='keydown'&&event.key==='Escape'){event.preventDefault();closeRoomQr()}
+ if(event.key==='Escape'||event.key==='Enter')event.preventDefault();
 },true);
 
 function neighboring(direction){for(let n=page+direction;n>=1&&n<=pages.length;n+=direction)if(allowed(n))return n;return null}
-function sendPractice(active){if(practiceFrame){practiceFrame.hidden=!active;practiceFrame.inert=!active;practiceFrame.contentWindow.postMessage({channel:'grade1-classroom',active},location.origin)}}
+function sendPractice(active){if(practiceFrame){practiceFrame.hidden=!active;practiceFrame.inert=!active;practiceFrame.contentWindow.postMessage({channel:'grade1-classroom',active,openStages,teacher,drawingAllowed},location.origin)}}
 function showBoard(active){
  if(active&&!boardFrame){
   boardFrame=document.createElement('iframe');boardFrame.id='board-frame';boardFrame.title='게임 게시판';
@@ -75,11 +83,15 @@ function render(){
  if(page!==4)window.closeLessonExpand?.();
  if(page!==5)document.body.classList.remove('practice-expanded');
  const visible=allowed(page);pages.forEach((el,i)=>el.hidden=!(visible&&i+1===page));$('waiting').hidden=visible;
+ if(!visible&&!unavailable){$('waiting-message').textContent=openPages.length?'이 페이지는 잠겨 있어요. 선생님이 열 때까지 기다리거나 아래에서 열린 페이지를 골라요.':'선생님이 페이지를 열면 시작할 수 있어요.';const choices=$('waiting-pages');choices.replaceChildren();for(const n of openPages){const button=document.createElement('button');button.type='button';button.textContent=n+'쪽';button.onclick=()=>{page=n;savePage();render()};choices.append(button)}}
  $('page-counter').textContent=visible?page+' / '+pages.length:'대기 중';$('previous').disabled=neighboring(-1)===null;$('next').disabled=neighboring(1)===null;
  document.body.classList.toggle('practice-active',visible&&page===5);$('teacher-tools').hidden=!teacher;
+ $('show-survey-qr').hidden=!teacher;
  $('show-room-qr').hidden=!teacher||unavailable;
- if(qrDialog.open&&(!teacher||unavailable))closeRoomQr();
+ if(qrDialog.open&&(!teacher||(!surveyQr&&unavailable)))closeRoomQr();
  $('page-lock').textContent=openPages.includes(page)?'현재 페이지 잠그기':'현재 페이지 열기';$('page-lock').setAttribute('aria-pressed',String(openPages.includes(page)));
+ const stageTools=$('stage-lock-tools');stageTools.hidden=!teacher||page!==5;stageTools.replaceChildren();for(let n=1;n<=9;n++){const b=document.createElement('button');b.type='button';b.textContent=n+'단계 '+(openStages.includes(n)?'열림':'잠김');b.setAttribute('aria-pressed',String(openStages.includes(n)));b.onclick=()=>changePages({stage:n,open:!openStages.includes(n)});stageTools.append(b)}
+ const drawing=document.createElement('button');drawing.type='button';drawing.textContent=drawingAllowed?'그림판 허용':'그림판 잠김';drawing.setAttribute('aria-pressed',String(drawingAllowed));drawing.onclick=()=>changePages({drawingAllowed:!drawingAllowed});stageTools.append(drawing);
  if(visible&&page===4){if(!demoActive){$('demo-game').src='/original-game.html';demoActive=true}}else if(demoActive){$('demo-game').src='about:blank';demoActive=false}
  if(visible&&page===5&&!practiceFrame){practiceFrame=document.createElement('iframe');practiceFrame.id='practice';practiceFrame.title='AI와 게임 수정하기';practiceFrame.allow='microphone';practiceFrame.src='/practice/index.html?course=1'+(code?'&room='+encodeURIComponent(code):'');practiceFrame.onload=()=>sendPractice(allowed(page)&&page===5);pages[4].append(practiceFrame)}
  sendPractice(visible&&page===5);showBoard(visible&&page===6);document.title=(visible?pages[page-1].getAttribute('aria-label'):'수업 대기')+' · AI 셰르파';
@@ -93,11 +105,15 @@ window.addEventListener('keyup',e=>{if(page===4&&['Space','ArrowUp','ArrowDown']
 $('room-code').onclick=async()=>{if(!code)return;try{await navigator.clipboard.writeText(code);$('room-code').textContent='복사했어요!';setTimeout(()=>$('room-code').textContent='코드 '+code,1200)}catch{$('room-code').textContent='코드 '+code}};
 async function refresh(){
  if(!code||polling)return;polling=true;
- try{const data=await request('/api/classroom/'+encodeURIComponent(code));if(wantTeacher&&!data.canManage){location.replace('/?teacher=1&teach='+encodeURIComponent(code));return}const before=JSON.stringify([openPages,teacher,unavailable]);teacher=wantTeacher&&data.canManage;openPages=data.openPages;unavailable=false;$('room-name').textContent=data.name;$('room-code').textContent='코드 '+data.code;$('home').href=teacher?'/classes':'/';$('home').textContent=teacher?'← 수업 목록':'← 홈으로';document.body.classList.toggle('is-teacher',teacher);if(!allowed(page)&&openPages.length)page=openPages[0];if(before!==JSON.stringify([openPages,teacher,unavailable]))render()}
+ try{const data=await request('/api/classroom/'+encodeURIComponent(code));$('session-note').hidden=!(wantTeacher&&!data.canManage);$('login-again').href='/?teacher=1&teach='+encodeURIComponent(code);
+  // 서버가 확인한 수업에 처음 들어왔을 때 한 번만 예전 수업 자료를 정리한다(실패해도 수업은 계속).
+  if(!storageCleaned){storageCleaned=true;try{window.sherpaRoomStorage?.clean(code,[data.code,...(Array.isArray(window.sherpaRoomCodeAliases)?window.sherpaRoomCodeAliases:[])])}catch{}}
+  const before=JSON.stringify([openPages,openStages,teacher,unavailable,drawingAllowed]);teacher=wantTeacher&&data.canManage;openPages=data.openPages;openStages=data.openStages||[1,2,3,4,5,6,7,8,9];drawingAllowed=data.drawingAllowed!==false;unavailable=false;$('room-name').textContent=data.name;$('room-code').textContent='코드 '+data.code;$('home').href=teacher?'/classes':'/';$('home').textContent=teacher?'← 수업 목록':'← 홈으로';document.body.classList.toggle('is-teacher',teacher);if(before!==JSON.stringify([openPages,openStages,teacher,unavailable,drawingAllowed]))render()}
  catch(e){if(e.status===404){unavailable=true;$('waiting-message').textContent='수업을 찾을 수 없어요. 홈에서 참여 코드를 확인해 주세요.';render()}else{$('teacher-status').textContent='연결을 확인하고 있어요.';if(!openPages.length){$('waiting-message').textContent='연결을 확인하고 있어요. 잠시만 기다려 주세요.';render()}}}
  finally{polling=false}
 }
-async function changePages(payload){const buttons=$('teacher-tools').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{await request('/api/classroom/'+code,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});$('teacher-status').textContent='학생 화면에 반영했어요.';await refresh()}catch(e){$('teacher-status').textContent=e.message}finally{buttons.forEach(b=>b.disabled=false)}}
+let changingPages=false;
+async function changePages(payload){if(changingPages)return;changingPages=true;const buttons=document.querySelectorAll('#teacher-tools button,#stage-lock-tools button');buttons.forEach(b=>b.disabled=true);try{await request('/api/classroom/'+code,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});$('teacher-status').textContent='학생 화면에 반영했어요.';await refresh()}catch(e){$('teacher-status').textContent=e.message}finally{changingPages=false;buttons.forEach(b=>b.disabled=false)}}
 $('page-lock').onclick=()=>changePages({page,open:!openPages.includes(page)});$('lock-all').onclick=()=>changePages({lockAll:true});$('open-all').onclick=()=>changePages({maxPage:pages.length});
 if(code&&!/^[A-F0-9]{6}$/.test(code)){unavailable=true;$('waiting-message').textContent='참여 코드를 확인해 주세요.'}
 window.releaseLessonDuck=window.bindDinoDuck($('duck'),$('demo-game'));

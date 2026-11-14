@@ -34,7 +34,8 @@
   const heroScale=()=>abilityId==='giant'&&active()?2:1;
   const obstacleScale=()=>((slots.obstacle.style||{}).sizeScale||1)*(abilityId==='shrink'&&active()?.5:1);
   try{best=Math.max(0,Number(localStorage.getItem('scout-runner-best-v2'))||0);}catch{}
-  function announce(){const label=phase==='waiting'?'시작 전':phase==='crashed'?'게임 종료':phase==='paused'?'일시 정지':'진행 중';status.textContent=label+' · '+score+'점';canvas.setAttribute('aria-label',label+' · '+score+'점 · 스페이스바/위쪽 키 점프, 아래쪽 키 숙이기');}
+  const resumeButton=document.createElement('button');resumeButton.id='grade1-resume';resumeButton.type='button';resumeButton.textContent='일시 정지 · 여기를 눌러 이어하기';resumeButton.style.cssText='position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);max-width:94%;min-height:48px;padding:10px 16px;white-space:normal;border:2px solid #347bb7;border-radius:12px;background:#fff;color:#173a56;font:700 16px system-ui,sans-serif;touch-action:manipulation';resumeButton.hidden=true;resumeButton.onclick=()=>pressJump();document.body.append(resumeButton);
+  function announce(){resumeButton.hidden=phase!=='paused';const label=phase==='waiting'?'시작 전':phase==='crashed'?'게임 종료':phase==='paused'?'일시 정지':'진행 중';status.textContent=label+' · '+score+'점';canvas.setAttribute('aria-label',label+' · '+score+'점 · 스페이스바/위쪽 키 점프, 아래쪽 키 숙이기');}
   function int(min,max){return min+Math.floor(Math.random()*(max-min+1));}
   function audioReady(){try{if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}}
   function blip(kind){
@@ -219,7 +220,7 @@
   }
   function drawSlot(name,v,draw,geometry){
     const usesCustom=customEnabled(name);
-    let failed=false;pen.save();try{if(geometry){pen.translate(geometry.x,geometry.y);pen.scale(geometry.sx||1,geometry.sy||1);pen.beginPath();pen.rect(0,0,geometry.w,geometry.h);pen.clip();}if(usesCustom)custom[name](window.SherpaDrawingContext(pen),Object.freeze(v));else draw(pen,Object.freeze(v));if(!disabledSlots.has(name))slotErrors[name]=0;}catch{failed=true;slotErrors[name]=(slotErrors[name]||0)+1;if(usesCustom&&slotErrors[name]>=3)disabledSlots.add(name);}finally{pen.restore();}
+    let failed=false;pen.save();try{if(geometry){pen.translate(geometry.x,geometry.y);pen.scale(geometry.sx||1,geometry.sy||1);pen.beginPath();pen.rect(0,0,geometry.w,geometry.h);pen.clip();}if(usesCustom)custom[name](window.SherpaDrawingContext(pen),Object.freeze(v));else draw(pen,Object.freeze(v));if(!disabledSlots.has(name))slotErrors[name]=0;}catch{failed=true;slotErrors[name]=(slotErrors[name]||0)+1;if(usesCustom&&slotErrors[name]>=3&&!disabledSlots.has(name)){disabledSlots.add(name);parent.postMessage({channel:'grade1-render-error',slot:name},'*');if(parent===window){const note=document.createElement('p');note.textContent='그림을 불러오지 못해 기본 그림으로 표시했어요. 만들기 화면에서 다시 고쳐 주세요.';note.style.cssText='position:fixed;bottom:4px;left:4px;right:4px;background:#fff3c4;padding:8px;font:14px system-ui;z-index:40';document.body.append(note)}}}finally{pen.restore();}
     if(failed){pen.save();try{if(geometry){pen.translate(geometry.x,geometry.y);pen.scale(geometry.sx||1,geometry.sy||1);pen.beginPath();pen.rect(0,0,geometry.w,geometry.h);pen.clip();}defaults[name](pen,Object.freeze(v));}catch{}finally{pen.restore();}}
   }
   function drawDinosaur(){
@@ -248,7 +249,7 @@
     if(config.itemsEnabled){pen.fillStyle='#a77c15';if(itemArt){drawItemArt(10,27,14);pen.fillText(String(itemCount),28,27);}else pen.fillText('★ '+itemCount,10,27);}
   }
   function frame(time){nowMs=time;if(!last)last=time;budget+=Math.min(100,Math.max(0,time-last));last=time;while(budget>=STEP){tick();budget-=STEP;}paint();requestAnimationFrame(frame);}
-  window.addEventListener('keydown',event=>{if(event.altKey||event.ctrlKey||event.metaKey||event.repeat&&['Space','ArrowUp'].includes(event.code))return;if(['Space','ArrowUp','ArrowDown','Enter'].includes(event.code))event.preventDefault();if(event.code==='ArrowDown'){pressDown();return;}if(['Space','ArrowUp'].includes(event.code))pressJump();});
+  window.addEventListener('keydown',event=>{if(event.isComposing||event.target.closest?.('input,textarea,select,button,[contenteditable="true"]')||event.altKey||event.ctrlKey||event.metaKey||event.repeat&&['Space','ArrowUp'].includes(event.code))return;if(['Space','ArrowUp','ArrowDown','Enter'].includes(event.code))event.preventDefault();if(event.code==='ArrowDown'){pressDown();return;}if(['Space','ArrowUp'].includes(event.code))pressJump();});
   window.addEventListener('keyup',event=>{if(['Space','ArrowUp'].includes(event.code))releaseJump();if(event.code==='ArrowDown')releaseDown();if(event.code==='Enter'&&phase==='crashed')resetRun();});
   let pointerDownY=0, draggingDown=false;
   canvas.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse'&&event.button!==0)return;event.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);pointerDownY=event.clientY;draggingDown=false;audioReady();if(phase==='crashed'){resetRun();return;}pressJump();if(event.pointerType==='mouse')pointerRelease=clockMs+140;});
@@ -357,3 +358,4 @@
 })();
 
 })();
+

@@ -16,10 +16,16 @@ async function submit(form,errorId,action){
 }
 function teacherEntry(room){location.href='/lesson?room='+room.code+'&role=teacher'}
 function showDelete(room){deleteTarget=room;$('delete-class-name').textContent=room.name;showDialog('delete-dialog');$('delete-cancel').focus()}
+const normalizeSearch=value=>String(value).replace(/\s/g,'').toLowerCase();
+function searchRooms(){ $('class-search-clear').hidden=!$('class-search').value;renderRooms(); }
+$('class-search').addEventListener('input',searchRooms);
+$('class-search-clear').onclick=()=>{$('class-search').value='';searchRooms();$('class-search').focus()};
 function renderRooms(){
   const grid=$('class-grid');grid.replaceChildren();
+  const query=normalizeSearch($('class-search').value),visible=rooms.filter(room=>!query||normalizeSearch(room.name).includes(query)||normalizeSearch(room.code).includes(query));
+  if(query&&!visible.length){const empty=document.createElement('p');empty.className='search-empty';empty.setAttribute('role','status');empty.textContent='찾는 수업이 없어요';grid.append(empty);return}
   if(!rooms.length){const empty=document.createElement('div');empty.className='empty-card';empty.textContent='오른쪽 아래에서 수업을 만들어 주세요.';grid.append(empty);return}
-  rooms.forEach(room=>{
+  visible.forEach(room=>{
     const card=$('class-card-template').content.firstElementChild.cloneNode(true);card.dataset.code=room.code;card.classList.toggle('is-new',room.code===createdCode);card.querySelector('.class-name').textContent=room.name;card.querySelector('.card-code strong').textContent=room.code;
     card.querySelector('.card-board-visibility').textContent='게시판 · '+(room.boardVisibility==='class'?'우리 반만':'모두와 공유');
     const time=card.querySelector('time');time.dateTime=new Date(room.createdAt).toISOString();time.textContent=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(room.createdAt);

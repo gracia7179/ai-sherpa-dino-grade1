@@ -1,0 +1,37 @@
+'use strict';
+// Isolated HTTP metadata/control tests. No downloaded game or production calls.
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const {chromium}=require(path.resolve(__dirname,'../../../70_검수/node_modules/playwright'));
+const assets=path.resolve(__dirname,'../assets'),engine=fs.readFileSync(path.join(assets,'practice/modular/engine.js'),'utf8'),chat=fs.readFileSync(path.join(assets,'practice/chat.js'),'utf8'),controls=fs.readFileSync(path.join(assets,'embedded-practice.js'),'utf8');
+const hud=engine.slice(engine.indexOf('function abilityState()'),engine.indexOf('function installAbilityHud()'));
+const bridge=chat.slice(chat.indexOf('function installPracticeAbilitySync('),chat.indexOf('function previewDocument('));
+let base;const checks=[],errors=[];const pass=name=>{checks.push(name);console.log('PASS '+name)};
+function child(ability='high',withBridge=true){return '<!doctype html><meta charset="utf-8"><head><script>window.requests=[];window.addEventListener("message",e=>{if(e.data?.command==="request-state")requests.push(e.data.requestId)});'+(withBridge?bridge+';installPracticeAbilitySync('+JSON.stringify(base)+');':'')+'</script></head><body><button id="grade1-special"></button><div id="grade1-current-ability"><strong></strong><span></span></div><script>const abilityId='+JSON.stringify(ability)+',special=abilityId==="shield",elapsed=0,abilityUntil=0,readyAt=0;const active=()=>false,activePhase=()=>true;const abilityChoices={high:["높이 점프","평소보다1.5배"],shield:["보호막","한 번 보호"]};const abilityButton=document.getElementById("grade1-special"),abilityLabel=document.querySelector("strong"),abilityDetail=document.querySelector("span");let lastAbilityMessage="";'+hud+';updateAbilityHud();setInterval(updateAbilityHud,20);</script></body>'}
+function shell(early){return '<!doctype html><meta charset="utf-8"><div class="preview-heading"><button id="download"></button><button id="restart"></button></div><div id="preview-panel"></div><div class="play-tip"><span></span><span>기본</span></div><button id="jump">점프</button><iframe id="game" sandbox="allow-scripts"></iframe><script>window.messages=[];window.addEventListener("message",e=>{if(e.data?.channel==="grade1-ability")messages.push({source:e.source===document.getElementById("game").contentWindow?"game":"other",at:performance.now(),...e.data})});window.bindDinoDuck=()=>{};window.bindGameExpand=()=>{};</script>'+(early?'<script src="/controls.js"></script><script>document.getElementById("game").src="/child"</script>':'<script>document.getElementById("game").src="/child"</script><script src="/late-controls.js"></script>')}
+const server=http.createServer((req,res)=>{const url=new URL(req.url,base);res.setHeader('Content-Type',req.url.includes('controls')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');if(url.pathname==='/child')res.end(child(url.searchParams.get('ability')||'high'));else if(url.pathname==='/outsider')res.end('<!doctype html><title>Other iframe</title>');else if(req.url.includes('controls'))setTimeout(()=>res.end('window.controlsInstalledAt=performance.now();\n'+controls),req.url.includes('late')?500:0);else res.end(shell(req.url.includes('early')))});
+(async()=>{
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  for(const mode of ['late','early']){
+   const page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/'+mode);await page.waitForFunction(()=>document.getElementById('special').dataset.state==='auto');
+   const result=await page.evaluate(()=>({label:document.getElementById('special').textContent,disabled:document.getElementById('special').disabled,messages,controlsInstalledAt}));assert.equal(result.label,'★ 높이 점프 · 자동');assert.equal(result.disabled,false);
+   if(mode==='late')assert.ok(result.messages.find(m=>!m.requestId).at<result.controlsInstalledAt);else assert.ok(result.messages.find(m=>!m.requestId).at>result.controlsInstalledAt);
+   assert.equal(result.messages.filter(m=>m.requestId).length,1);pass(mode==='late'?'늦은 부모 리스너: 이전 엔진의 놓친 최초 메타를 요청·응답으로 복원':'일반 등록 순서: 기존 자동 능력 표시·메타 응답 유지');
+   const frame=page.frames().find(f=>f.url()===base+'/child'),requestCount=await frame.evaluate(()=>requests.length),messageCount=result.messages.length;
+   for(const viewport of [{width:800,height:1280},{width:1280,height:800}])await page.setViewportSize(viewport);await page.waitForTimeout(160);
+   assert.equal(await frame.evaluate(()=>requests.length),requestCount);assert.equal(await page.evaluate(()=>messages.length),messageCount);assert.equal(await page.locator('#special').textContent(),'★ 높이 점프 · 자동');pass(mode+' 순서 회전 후 라벨 유지·추가 polling/반복 전송 없음');
+   const id=result.messages.find(m=>m.requestId).requestId;
+   await page.evaluate(requestId=>document.getElementById('game').contentWindow.postMessage({channel:'grade1-ability',command:'request-state',requestId},'*'),id);await page.waitForTimeout(60);assert.equal(await page.evaluate(()=>messages.filter(m=>m.requestId).length),1);pass(mode+' 같은 요청ID 재전송에 중복 응답 없음');
+   if(mode==='late'){
+    await page.evaluate(()=>{const other=document.createElement('iframe');other.id='other';other.src='/outsider';document.body.append(other)});await page.waitForFunction(()=>document.getElementById('other').contentDocument?.title==='Other iframe');const other=page.frames().find(f=>f.url().endsWith('/outsider'));
+    await other.evaluate(()=>{parent.document.getElementById('game').contentWindow.postMessage({channel:'grade1-ability',command:'request-state',requestId:'f'.repeat(32)},'*');parent.postMessage({channel:'grade1-ability',label:'다른 프레임',state:'ready',enabled:true},'*')});
+    await page.evaluate(()=>window.dispatchEvent(new MessageEvent('message',{source:document.getElementById('game').contentWindow,data:{channel:'grade1-ability',requestId:'e'.repeat(32),state:'ready',label:'오래된 응답',enabled:true}})));
+    await frame.evaluate(()=>window.dispatchEvent(new MessageEvent('message',{source:parent,origin:'https://other.invalid',data:{channel:'grade1-ability',command:'request-state',requestId:'d'.repeat(32)}})));
+    await page.waitForTimeout(80);assert.equal(await page.locator('#special').textContent(),'★ 높이 점프 · 자동');assert.equal(await page.evaluate(()=>messages.filter(m=>m.requestId&&m.requestId==='f'.repeat(32)||m.requestId==='d'.repeat(32)).length),0);pass('다른 iframe 요청·다른 출처 요청·잘못된 요청ID 응답 거부');
+    await page.evaluate(()=>{resetSpecialControl();document.getElementById('game').src='/child?ability=shield'});await page.waitForFunction(()=>document.getElementById('special').textContent==='★ 보호막');assert.equal(await page.locator('#special').isEnabled(),true);pass('새 iframe load의 현재 특수 능력으로 갱신·이전 자동 능력 미고정');
+   }
+   await page.close();
+  }
+  assert.deepEqual(errors,[]);pass('Chrome 스크립트 오류 없음');
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));fs.writeFileSync(path.join(__dirname,'../../../outputs/full-fix-20261113/low-ability-sync-results.json'),JSON.stringify({checks,errors,scope:'Current control scripts + unchanged old HUD functions in isolated HTTP Chrome; no downloaded game/file navigation/production calls'},null,2))}
+})().catch(error=>{console.error(error);process.exitCode=1});

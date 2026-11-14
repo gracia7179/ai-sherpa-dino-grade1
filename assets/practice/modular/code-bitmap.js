@@ -15,6 +15,8 @@
     ctx.save();
     try {
       ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
+      // A generated ellipse/fill must not fill the host's clipping rectangle.
+      ctx.beginPath();
       if(slot==='item')ctx.scale(1.5,1.5);
       draw(drawingContext(ctx),Object.freeze(v));
     } finally {ctx.restore();}
@@ -89,18 +91,18 @@
       pixel.pixels=Array.from({length:height},(_,y)=>flat.slice(y*width,(y+1)*width).join(''));
       const stats=global.SherpaPixel.measure(pixel),opaqueRatio=stats.painted/(width*height);
       const result={pixel,width,height,...stats,opaqueRatio,removedSmallCells};
-      if(opaqueRatio<(slot==='item'?.2:.25))return {ok:false,...result,error:'그림을 더 크게 채워 주세요.'};
-      if(stats.connectedRatio<.8)return {ok:false,...result,error:'머리와 몸통 등 그림을 한 덩어리로 이어 주세요.'};
+      if(opaqueRatio<(slot==='item'?.2:.25))return {ok:false,...result,stage:'quality',kind:'opaqueRatio',error:'그림을 더 크게 채워 주세요.'};
+      if(stats.connectedRatio<.8)return {ok:false,...result,stage:'quality',kind:'connectedRatio',error:'머리와 몸통 등 그림을 한 덩어리로 이어 주세요.'};
       return {ok:true,...result};
-    } catch(error) {return failure(error);}
+    } catch(error) {return {...failure(error),stage:'fromRgba',kind:'conversion'};}
   }
 
   async function render(slot,code) {
     if(!sizes[slot])return failure('bitmap-slot');
     const checked=await global.SherpaSlotSafety.validate(slot,code);
-    if(!checked.ok)return checked;
+    if(!checked.ok)return {...checked,stage:'validate',kind:checked.error};
     const raster=await isolatedRaster(slot,code);
-    if(!raster.ok)return raster;
+    if(!raster.ok)return {...raster,stage:'isolatedRaster',kind:raster.error};
     return {...fromRgba(slot,raster.rgba,raster.width,raster.height),execution:raster.execution};
   }
   global.SherpaCodeBitmap=Object.freeze({sizes,render,fromRgba});

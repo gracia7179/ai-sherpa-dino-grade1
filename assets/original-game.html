@@ -43,7 +43,8 @@ as a loading/error fallback. 60 Hz simulation; responsive world width, height 15
   let inverted=false, invertTimer=0, nightOpacity=0, moonX=worldW-50, starShift=0;
   let last=0, budget=0, nowMs=0, pointerRelease=0, hiddenPaused=false, audio=null, resizeTimer=null;
   try{best=Math.max(0,Number(localStorage.getItem('scout-runner-best-v2'))||0);}catch{}
-  function announce(){const label=phase==='waiting'?'시작 전':phase==='crashed'?'게임 종료':phase==='paused'?'일시 정지':'진행 중';status.textContent=label+' · '+score+'점';canvas.setAttribute('aria-label',label+' · '+score+'점 · 스페이스바/위쪽 키 점프, 아래쪽 키 숙이기');}
+  const resumeButton=document.createElement('button');resumeButton.id='grade1-resume';resumeButton.type='button';resumeButton.textContent='일시 정지 · 여기를 눌러 이어하기';resumeButton.style.cssText='position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);max-width:94%;min-height:48px;padding:10px 16px;white-space:normal;border:2px solid #347bb7;border-radius:12px;background:#fff;color:#173a56;font:700 16px system-ui,sans-serif;touch-action:manipulation';resumeButton.hidden=true;resumeButton.onclick=()=>pressJump();document.body.append(resumeButton);
+  function announce(){resumeButton.hidden=phase!=='paused';const label=phase==='waiting'?'시작 전':phase==='crashed'?'게임 종료':phase==='paused'?'일시 정지':'진행 중';status.textContent=label+' · '+score+'점';canvas.setAttribute('aria-label',label+' · '+score+'점 · 스페이스바/위쪽 키 점프, 아래쪽 키 숙이기');}
   function int(min,max){return min+Math.floor(Math.random()*(max-min+1));}
   function audioReady(){try{if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}}
   function blip(kind){if(!audio||audio.state!=='running')return;try{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;const data=kind==='hit'?[110,45,.13]:kind==='point'?[700,950,.09]:[390,550,.06];o.type='triangle';o.frequency.setValueAtTime(data[0],t);o.frequency.exponentialRampToValueAtTime(data[1],t+data[2]);g.gain.setValueAtTime(.025,t);g.gain.exponentialRampToValueAtTime(.0001,t+data[2]);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+data[2]);}catch{}}
@@ -212,7 +213,7 @@ as a loading/error fallback. 60 Hz simulation; responsive world width, height 15
     if(phase==='waiting')startIcon(false);if(phase==='crashed')startIcon(true);if(phase==='paused'){fill(worldW/2-8,63,5,20,'#71837a');fill(worldW/2+3,63,5,20,'#71837a');}
   }
   function frame(time){nowMs=time;if(!last)last=time;budget+=Math.min(100,Math.max(0,time-last));last=time;while(budget>=STEP){tick();budget-=STEP;}paint();requestAnimationFrame(frame);}
-  window.addEventListener('keydown',event=>{if(event.altKey||event.ctrlKey||event.metaKey)return;if(['Space','ArrowUp','ArrowDown','Enter'].includes(event.code))event.preventDefault();if(event.code==='ArrowDown'){pressDown();return;}if(['Space','ArrowUp'].includes(event.code))pressJump();});
+  window.addEventListener('keydown',event=>{if(event.isComposing||event.target.closest?.('input,textarea,select,button,[contenteditable="true"]')||event.altKey||event.ctrlKey||event.metaKey)return;if(['Space','ArrowUp','ArrowDown','Enter'].includes(event.code))event.preventDefault();if(event.code==='ArrowDown'){pressDown();return;}if(['Space','ArrowUp'].includes(event.code))pressJump();});
   window.addEventListener('keyup',event=>{if(['Space','ArrowUp'].includes(event.code))releaseJump();if(event.code==='ArrowDown')releaseDown();if(event.code==='Enter'&&phase==='crashed')resetRun();});
   let pointerDownY=0, draggingDown=false;
   canvas.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse'&&event.button!==0)return;event.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);pointerDownY=event.clientY;draggingDown=false;audioReady();if(phase==='crashed'){resetRun();return;}pressJump();if(event.pointerType==='mouse')pointerRelease=clockMs+140;});
@@ -301,3 +302,4 @@ as a loading/error fallback. 60 Hz simulation; responsive world width, height 15
 </script>
 </body>
 </html>
+

@@ -103,7 +103,7 @@
     return output;
   }
 
-  function open({initial, draft, slot = 'hero', width = 16, height = 16, description, onApply, onRetry, onCancel}) {
+  function open({initial, draft, slot = 'hero', width = 16, height = 16, description, onApply, onRetry, onCancel, allowEdit = () => true}) {
     if (document.querySelector('.grade1-pixel-editor')) return;
     const ai = draft !== undefined;
     const indices = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -176,7 +176,9 @@
     canvas.style.aspectRatio = width + ' / ' + height;
     const applyButton = find('.pixel-apply'), undoButton = find('.pixel-undo');
     let color = 1, brush = 3, cursor = 0, stroke = null, keyboardCursor = false, applying = false, outcome = 'cancel';
-    const history = [], swatches = [];
+    const history = [], swatches = [], originalPixels = pixels.join('');
+    const drawingPermission=()=>{const permitted=allowEdit();find('.pixel-tools').inert=!permitted;if(!permitted)find('.pixel-message').textContent='그림판이 잠겨 있어요. AI가 그린 그림은 확인하고 적용할 수 있어요.';else if(find('.pixel-message').textContent.startsWith('그림판이 잠겨'))find('.pixel-message').textContent='';return permitted};
+    window.addEventListener('grade1-drawing-permission',drawingPermission);
     function refresh() {
       for (let i = 0; i < pixels.length; i++) {
         const x = i % width, y = Math.floor(i / width);
@@ -231,6 +233,7 @@
       return x >= 0 && x < width && y >= 0 && y < height ? {x, y} : null;
     }
     function dab(x, y) {
+      if(!drawingPermission())return;
       const radius = (brush - 1) / 2;
       for (let py = Math.max(0, y - radius); py <= Math.min(height - 1, y + radius); py++) {
         for (let px = Math.max(0, x - radius); px <= Math.min(width - 1, x + radius); px++) pixels[py * width + px] = indices[color];
@@ -247,7 +250,7 @@
       stroke.last = to; cursor = to.y * width + to.x; refresh();
     }
     canvas.onpointerdown = event => {
-      if (event.button !== 0 || stroke || applying) return;
+      if (event.button !== 0 || stroke || applying || !drawingPermission()) return;
       event.preventDefault(); keyboardCursor = false;
       canvas.setPointerCapture(event.pointerId);
       stroke = {id:event.pointerId, previous:pixels.join(''), last:null}; paintTo(point(event));
@@ -260,7 +263,7 @@
     }
     canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = finishStroke;
     canvas.onkeydown = event => {
-      if (applying) return;
+      if (applying || event.isComposing || !drawingPermission()) return;
       const x = cursor % width, y = Math.floor(cursor / width);
       switch (event.key) {
         case 'ArrowLeft': cursor = y * width + Math.max(x - 1, 0); break;
@@ -274,8 +277,8 @@
       }
       event.preventDefault(); keyboardCursor = true; refresh();
     };
-    undoButton.onclick = () => { const previous = history.pop(); if (previous) pixels.splice(0, pixels.length, ...previous); refresh(); };
-    find('.pixel-clear').onclick = () => { const previous = pixels.join(''); pixels.fill('0'); remember(previous); refresh(); };
+    undoButton.onclick = () => { if(!drawingPermission())return;const previous = history.pop(); if (previous) pixels.splice(0, pixels.length, ...previous); refresh(); };
+    find('.pixel-clear').onclick = () => { if(!drawingPermission())return;const previous = pixels.join(''); pixels.fill('0'); remember(previous); refresh(); };
     find('.pixel-cancel').onclick = () => {
       if (applying) return;
       dialog.close();
@@ -287,6 +290,7 @@
     applyButton.onclick = async () => {
       if (applying) return;
       const value = pixels.join('');
+      if(!allowEdit()&&value!==originalPixels){find('.pixel-message').textContent='그림판이 잠겨 있어요. 직접 고친 그림은 선생님이 열어 주시면 적용할 수 있어요.';return;}
       if (!hasPaint()) {
         if (ai) { find('.pixel-message').textContent = '잘 안 됐어요. 다시 해봐요.'; return; }
         try { await onApply(null); find('.pixel-message').textContent = '그림이 비어서 기본 공룡으로 달려요'; }
@@ -342,9 +346,9 @@
     const sizeObserver = new ResizeObserver(fitCanvas);
     dialog.addEventListener('close', () => {
       sizeObserver.disconnect(); window.removeEventListener('resize', fitCanvas);
-      dialog.remove(); if (outcome === 'cancel') onCancel?.();
+      window.removeEventListener('grade1-drawing-permission',drawingPermission);dialog.remove(); if (outcome === 'cancel') onCancel?.();
     }, {once:true});
-    document.body.append(dialog); selectColor(1); selectBrush(3); refresh(); dialog.showModal();
+    document.body.append(dialog); selectColor(1); selectBrush(3); refresh(); drawingPermission();dialog.showModal();
     fitCanvas(); sizeObserver.observe(dialog);
     for (const node of dialog.children) if (!node.classList.contains('pixel-workspace')) sizeObserver.observe(node);
     window.addEventListener('resize', fitCanvas);

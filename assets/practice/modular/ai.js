@@ -13,12 +13,12 @@
     return {sizeScale:value.sizeScale,shape:value.shape};
   }
   function parseSlot(slot, raw) {
-    if (!Object.hasOwn(names, slot) || typeof raw !== 'string') fail();
+    if (!Object.hasOwn(names, slot) || typeof raw !== 'string') throw Error('parse-slot-type');
     const match = raw.trim().match(/^```(?:javascript|js)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i);
-    if (!match || match[1].includes('```')) fail();
+    if (!match || match[1].includes('```')) throw Error('parse-slot-fence');
     const code = match[1].trim();
     const markers = [...code.matchAll(/^\s*\/\/\s*obstacleStyle:\s*(\{[^\r\n]*\})\s*$/gm)];
-    if (markers.length > 1 || (markers.length && slot !== 'obstacle')) fail();
+    if (markers.length > 1 || (markers.length && slot !== 'obstacle')) throw Error('parse-slot-style');
     return {slot, code, ...(markers.length ? {obstacleStyle:style(JSON.parse(markers[0][1]))} : {})};
   }
   function parseRoute(raw) {
@@ -50,7 +50,7 @@
     const body = JSON.stringify(payload);
     if (body.length > 20000) fail();
     const response = await fetch('/api/game', {method:'POST', headers:{'Content-Type':'application/json'}, body, signal});
-    if (!response.ok || !response.body) { await response.body?.cancel(); fail(); }
+    if (!response.ok || !response.body) { await response.body?.cancel(); throw Error('receive-http-'+response.status); }
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let raw = '', pending = '', done = false, finish = '', usage = null, lastNotify = 0, bytes = 0;
     function line(text) {
@@ -59,7 +59,7 @@
       if (!data) return;
       if (data === '[DONE]') { done = true; return; }
       const value = JSON.parse(data);
-      if (value.error) fail();
+      if (value.error) throw Error('receive-upstream-error');
       if (value.usage) usage = value.usage;
       const choice = value.choices?.[0];
       if (choice?.finish_reason) finish = choice.finish_reason;
@@ -80,7 +80,7 @@
       }
       pending += decoder.decode();
       if (pending) line(pending);
-      if (!raw || ['length','content_filter','error'].includes(finish) || (!done && !['stop','end_turn'].includes(finish))) fail();
+      if (!raw || ['length','content_filter','error'].includes(finish) || (!done && !['stop','end_turn'].includes(finish))) throw Error('receive-'+(!raw?'empty':finish||'incomplete'));
       aborted(signal);
       onProgress(raw.length, raw.split(/\r?\n/).length);
       return {raw, usage};
@@ -114,11 +114,12 @@
     let payload = intent.mode === 'route' ? routePayload(project,intent) : slotPayload(project,intent);
     for (let attempt = 0; attempt < 2; attempt++) {
       aborted(signal);
-      let candidate;
+      let candidate,stage='receive';
       try {
         if (attempt === 0 && intent.candidate) candidate = intent.candidate;
         else {
           const response = await receive(payload,signal,onProgress);
+          stage='parseSlot';
           candidate = payload.mode === 'route' ? parseRoute(response.raw) : parseSlot(payload.slot,response.raw);
         }
         if (candidate.unsupported) {
@@ -127,14 +128,16 @@
         if (candidate.config) {checkConfigRequest(candidate,intent);return global.SherpaProject.withConfig(project,candidate.config);}
         // A route is called once. A rejected drawing retries only that slot.
         payload = slotPayload(project,{...intent,slot:candidate.slot});
+        stage='validate';
         const checked = await global.SherpaSlotSafety.validate(candidate.slot,candidate.code);
         aborted(signal);
-        if (!checked.ok) { const error = Error('Drawing rejected'); error.validation = checked.error; throw error; }
+        if (!checked.ok) { const error = Error(checked.error||'Drawing rejected'); error.validation = checked.error; throw error; }
         let next = global.SherpaProject.withSlot(project,candidate.slot,checked.code,candidate.obstacleStyle);
         if (candidate.slot === 'item') next = global.SherpaProject.withConfig(next,{itemsEnabled:true,...(intent.itemName ? {itemName:intent.itemName} : {})});
         return next;
       } catch (error) {
         aborted(signal);
+        if(error.code!=='UNSUPPORTED_CHANGE'&&(candidate?.slot||payload.slot))diagnose({...intent,slot:candidate?.slot||payload.slot},stage,error,attempt);
         if (error.code === 'UNSUPPORTED_CHANGE' || attempt === 1 || payload.mode === 'route') throw error;
         payload = {...payload,retry:true};
         onProgress?.(0,0);
@@ -169,21 +172,35 @@
   // The phase-four quality gate decides this constant before deployment.
   // Code and converted pixels stay a proposal until the editor confirms.
   const reviewCodeDrafts = true;
+  function diagnose(intent,stage,error,attempt) {
+    try {
+    const detail={stage,slot:intent.slot,drawingName:intent.drawingName||'자유 그림',kind:error.kind||error.validation||error.message||'unknown',message:error.message||String(error),attempt:attempt+1};
+    console.info('[공룡3 생성 진단]',detail);
+    if(typeof location==='undefined'||typeof URLSearchParams==='undefined')return;
+    const room=new URLSearchParams(location.search).get('room');
+    if(!/^\d{6}$/.test(room||''))return;
+    fetch('/api/generation-diagnostic?room='+room,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(detail),keepalive:true}).catch(()=>{});
+    } catch { /* Diagnostics must never interrupt retries or discard the artwork. */ }
+  }
   async function prepareCode(project,intent,signal,onProgress) {
     if (!reviewCodeDrafts) return {project:await apply(project,intent,signal,onProgress)};
     let payload=slotPayload(project,intent);
     for(let attempt=0;attempt<2;attempt++) {
       aborted(signal);
+      let stage='receive';
       try {
         const response=await receive(payload,signal,onProgress);
+        stage='parseSlot';
         const candidate=parseSlot(intent.slot,response.raw);
+        stage='validate';
         const checked=await global.SherpaCodeBitmap.render(candidate.slot,candidate.code);
         aborted(signal);
-        if(!checked.ok) {console.info('[공룡3 코드 밑그림 검사]',candidate.slot,checked.error);fail();}
+        if(!checked.ok) throw Object.assign(Error(checked.error||'drawing-rejected'),{stage:checked.stage||stage,kind:checked.kind||checked.error});
         return {slot:candidate.slot,draft:checked.pixel,source:candidate.code,style:candidate.obstacleStyle,intent};
       } catch(error) {
         aborted(signal);
-        if(attempt===1)fail();
+        diagnose(intent,error.stage||stage,error,attempt);
+        if(attempt===1)throw Object.assign(Error('잘 안 됐어요. 다시 해봐요.'),{cause:error,stage:error.stage||stage,originalMessage:error.message});
         payload={...payload,retry:true};onProgress?.(0,0);
       }
     }

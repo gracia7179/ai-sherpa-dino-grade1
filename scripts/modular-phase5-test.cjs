@@ -141,7 +141,7 @@ async function runViewport(browser,width,height) {
       const stable=await state(f);
       await f.evaluate(({slot,draft})=>{
         window.__phase5Save=saveClassroomPractice;window.saveClassroomPractice=()=>false;
-        grade1Pixel.open({slot,draft,onRetry:()=>{},onApply:pixel=>savePracticePreview(SherpaProject.buildGameHtml(SherpaProject.withPixel(modularProject,slot,pixel)))});
+        grade1Pixel.open({slot,draft,onRetry:()=>{},onApply:pixel=>{SherpaProject.buildGameHtml(SherpaProject.withPixel(modularProject,slot,pixel));savePracticePreview('')}});
       },{slot,draft});
       await layout(page,f,`${size} 최대21색 ${slot}`,{slot,maxPalette:true});
       if(slot==='hero')await shot(page,`phase5-${size}-최대21색.png`);

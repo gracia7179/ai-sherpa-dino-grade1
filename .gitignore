@@ -1,3 +1,7 @@
 .wrangler/
 node_modules/
 .dev.vars*
+.env*
+.tmp/
+/검색_재등록_배포보고_20261112.md
+/검색_재등록_작업보고.md

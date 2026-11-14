@@ -75,6 +75,7 @@ async function closeQR(page,method) {
   if(method==='button')await page.locator('#close-room-qr').click();
   else if(method==='outside')await page.mouse.click(3,3);
   else await page.keyboard.press('Escape');
+  if(method!=='button'){assert.equal(await page.evaluate(()=>document.getElementById('room-qr-dialog').open),true);await page.locator('#close-room-qr').click();}
   await page.waitForFunction(()=>!document.getElementById('room-qr-dialog').open);
   assert.equal(await page.evaluate(()=>document.activeElement.id),'show-room-qr');
 }
@@ -177,7 +178,7 @@ async function clickAndRefresh(page,id,payload) {
   await teacher.keyboard.press('Tab');
   assert.equal(await teacher.evaluate(()=>document.getElementById('room-qr-dialog').contains(document.activeElement)),true);
   await closeQR(teacher,'escape');
-  pass('Outside click and Esc close; focus returns; modal traps focus and blocks lesson shortcuts');
+  pass('Outside click and Esc keep QR open; only close button closes; focus returns; modal traps focus and blocks lesson shortcuts');
 
   await teacher.locator('#next').click();assert.equal(await teacher.locator('#page-counter').textContent(),'2 / 6');
   await teacher.locator('#previous').click();assert.equal(await teacher.locator('#page-counter').textContent(),'1 / 6');
@@ -186,7 +187,10 @@ async function clickAndRefresh(page,id,payload) {
   pass('Previous, next and room-code clipboard copy retain behavior');
 
   await clickAndRefresh(teacher,'page-lock',{page:1,open:false});
-  await student.waitForFunction(()=>document.getElementById('page-counter').textContent==='2 / 6');
+  await student.waitForFunction(()=>document.getElementById('waiting').hidden===false);
+  assert.equal(await student.locator('#page-counter').textContent(),'대기 중');
+  await student.locator('#waiting-pages').getByRole('button',{name:'2쪽',exact:true}).click();
+  assert.equal(await student.locator('#page-counter').textContent(),'2 / 6');
   assert.equal(await teacher.locator('#page-lock').textContent(),'현재 페이지 열기');
   await clickAndRefresh(teacher,'page-lock',{page:1,open:true});
   assert.equal(await teacher.locator('#page-lock').textContent(),'현재 페이지 잠그기');
@@ -227,6 +231,8 @@ async function clickAndRefresh(page,id,payload) {
   const preview=await studentContext.newPage();await preview.goto(origin+'/lesson');
   assert.equal(await preview.locator('#show-room-qr').isVisible(),false);
   pass('Roomless preview has no teacher QR button');
+  await teacher.locator('#auto-lock-minutes').fill('73');const samePage=teacher.url();await teacherContext.clearCookies();await teacher.locator('#session-note').waitFor({state:'visible'});assert.equal(teacher.url(),samePage);assert.equal(await teacher.locator('#auto-lock-minutes').inputValue(),'73');assert.equal(await teacher.locator('#teacher-tools').isVisible(),false);assert.equal(await teacher.locator('#login-again').getAttribute('target'),'_blank');
+  await teacherContext.addCookies([{name:'qr_test_teacher',value:'1',url:origin}]);await teacher.locator('#session-note').waitFor({state:'hidden'});assert.equal(await teacher.locator('#teacher-tools').isVisible(),true);assert.equal(await teacher.locator('#auto-lock-minutes').inputValue(),'73');pass('Teacher session expiry preserves current page/input, relogin separately restores controls');
   assert.deepEqual(report.blockedRequests,[]);assert.deepEqual(report.errors,[]);
   pass('No external network requests or uncaught browser errors');
 })().catch(error=>{
