@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),code=(params.get('room')||'').toUpperCase(),wantTeacher=params.get('role')==='teacher';
 const pages=[...document.querySelectorAll('[data-page]')];
-let page=1,openPages=code?[]:pages.map((_,index)=>index+1),openStages=[1,2,3,4,5,6,7,8,9],teacher=false,unavailable=false,polling=false,practiceFrame=null,boardFrame=null,demoActive=false,storageCleaned=false;
+let page=1,openPages=code?[]:pages.map((_,index)=>index+1),openStages=code?[]:[1,2,3,4,5,6,7,8,9],teacher=false,unavailable=false,polling=false,practiceFrame=null,boardFrame=null,demoActive=false,storageCleaned=false;
 let drawingAllowed=true;
 async function request(url,options={}){const r=await fetch(url,{...options,cache:'no-store',signal:AbortSignal.timeout(7000)});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'연결을 확인해 주세요.'),{status:r.status});return data}
 const allowed=n=>!unavailable&&(teacher||openPages.includes(n));
@@ -90,7 +90,7 @@ function render(){
  $('show-room-qr').hidden=!teacher||unavailable;
  if(qrDialog.open&&(!teacher||(!surveyQr&&unavailable)))closeRoomQr();
  $('page-lock').textContent=openPages.includes(page)?'현재 페이지 잠그기':'현재 페이지 열기';$('page-lock').setAttribute('aria-pressed',String(openPages.includes(page)));
- const stageTools=$('stage-lock-tools');stageTools.hidden=!teacher||page!==5;stageTools.replaceChildren();for(let n=1;n<=9;n++){const b=document.createElement('button');b.type='button';b.textContent=n+'단계 '+(openStages.includes(n)?'열림':'잠김');b.setAttribute('aria-pressed',String(openStages.includes(n)));b.onclick=()=>changePages({stage:n,open:!openStages.includes(n)});stageTools.append(b)}
+ const stageTools=$('stage-lock-tools');stageTools.hidden=!teacher||page!==5;stageTools.replaceChildren();for(let n=1;n<=9;n++){const b=document.createElement('button');b.type='button';b.textContent=n+'단계 '+(openStages.includes(n)?'잠그기':'열기');b.dataset.open=String(openStages.includes(n));b.setAttribute('aria-label',b.textContent);b.onclick=()=>changePages({stage:n,open:!openStages.includes(n)});stageTools.append(b)}
  const drawing=document.createElement('button');drawing.type='button';drawing.textContent=drawingAllowed?'그림판 허용':'그림판 잠김';drawing.setAttribute('aria-pressed',String(drawingAllowed));drawing.onclick=()=>changePages({drawingAllowed:!drawingAllowed});stageTools.append(drawing);
  if(visible&&page===4){if(!demoActive){$('demo-game').src='/original-game.html';demoActive=true}}else if(demoActive){$('demo-game').src='about:blank';demoActive=false}
  if(visible&&page===5&&!practiceFrame){practiceFrame=document.createElement('iframe');practiceFrame.id='practice';practiceFrame.title='AI와 게임 수정하기';practiceFrame.allow='microphone';practiceFrame.src='/practice/index.html?course=1'+(code?'&room='+encodeURIComponent(code):'');practiceFrame.onload=()=>sendPractice(allowed(page)&&page===5);pages[4].append(practiceFrame)}
@@ -114,11 +114,12 @@ async function refresh(){
 }
 let changingPages=false;
 async function changePages(payload){if(changingPages)return;changingPages=true;const buttons=document.querySelectorAll('#teacher-tools button,#stage-lock-tools button');buttons.forEach(b=>b.disabled=true);try{await request('/api/classroom/'+code,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});$('teacher-status').textContent='학생 화면에 반영했어요.';await refresh()}catch(e){$('teacher-status').textContent=e.message}finally{changingPages=false;buttons.forEach(b=>b.disabled=false)}}
-$('page-lock').onclick=()=>changePages({page,open:!openPages.includes(page)});$('lock-all').onclick=()=>changePages({lockAll:true});$('open-all').onclick=()=>changePages({maxPage:pages.length});
+$('page-lock').onclick=()=>changePages({page,open:!openPages.includes(page)});$('lock-all').onclick=()=>changePages({lockAll:true});$('open-all').onclick=()=>changePages({maxPage:pages.length,openAllStages:true});
 if(code&&!/^[A-F0-9]{6}$/.test(code)){unavailable=true;$('waiting-message').textContent='참여 코드를 확인해 주세요.'}
 window.releaseLessonDuck=window.bindDinoDuck($('duck'),$('demo-game'));
 window.closeLessonExpand=window.bindGameExpand(document.querySelector('[data-page="4"]'),$('expand-game'));
 window.addEventListener('message',event=>{if(event.source===practiceFrame?.contentWindow&&event.origin===location.origin&&event.data?.channel==='grade1-expand')document.body.classList.toggle('practice-expanded',event.data.active===true&&page===5&&allowed(page))});
+window.addEventListener('message',event=>{if(event.source===practiceFrame?.contentWindow&&event.origin===location.origin&&event.data?.channel==='grade1-stage-ready')sendPractice(allowed(page)&&page===5)});
 render();if(code&&!unavailable){refresh();const timer=setInterval(refresh,1500);window.addEventListener('pagehide',()=>clearInterval(timer),{once:true})}
 
 if(navigator.maxTouchPoints>0)document.documentElement.classList.add('grade1-touch');

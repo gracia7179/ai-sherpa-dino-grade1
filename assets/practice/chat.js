@@ -5,13 +5,35 @@ const $=id=>document.getElementById(id);
 let lesson,html='',step=0,working=false,speech=null;
 let modularProject=null,modularUnsupported=false,initialGameHtml='';
 let freeMode=false,freeEditsUsed=0,practiceCompleted=false,selectedChoices={},customRequests=[];
-let furthestStage=0,stageReturn=null,previousRevision=null,openStages=[1,2,3,4,5,6,7,8,9],stageTeacher=false,drawingAllowed=true;
+let furthestStage=0,stageReturn=null,previousRevision=null,openStages=new URLSearchParams(location.search).get('room')?[]:[1,2,3,4,5,6,7,8,9],stageTeacher=false,drawingAllowed=true;
+let resolveStageState;
+// A locked next stage must not consume the current result actions or progress.
+let pendingStage=null;
+const initialStageState=new URLSearchParams(location.search).get('room')&&parent!==window?new Promise(resolve=>{resolveStageState=resolve}):Promise.resolve();
 const previousGameKey='sherpa-room-'+(new URLSearchParams(location.search).get('room')||'preview')+':previous-game';
 function keepPreviousGame(value){previousRevision=value;try{if(value)sessionStorage.setItem(previousGameKey,JSON.stringify(value));else sessionStorage.removeItem(previousGameKey)}catch{}}
 try{const value=JSON.parse(sessionStorage.getItem(previousGameKey));if(value&&typeof value.html==='string'&&value.html.length<=1500000&&Number.isInteger(value.step)&&value.step>=0&&value.step<=8)previousRevision=value}catch{}
-function stagePermitted(){return stageTeacher||openStages.includes(Math.min(9,step+1))}
-function refreshStageLock(){const panel=document.getElementById('stage-lock-note');if(!panel)return;const permitted=stagePermitted();if(!permitted)cancelSettingPreview();panel.hidden=permitted;panel.textContent=(step+1)+'단계가 잠겨 있어요. 적은 내용은 그대로예요. 선생님이 열어 주시면 이어서 만들 수 있어요.';const conversation=document.getElementById('conversation');conversation.inert=false;conversation.querySelectorAll('button,input[type=range],select').forEach(n=>{if(!permitted){if(n.dataset.stageWasDisabled===undefined)n.dataset.stageWasDisabled=String(n.disabled);n.disabled=true}else if(n.dataset.stageWasDisabled!==undefined){n.disabled=n.dataset.stageWasDisabled==='true'||n.dataset.sent==='true'||working;delete n.dataset.stageWasDisabled}});document.getElementById('stage-tools').inert=!permitted;}
-window.addEventListener('message',event=>{if(event.source!==parent||event.origin!==location.origin||event.data?.channel!=='grade1-classroom')return;openStages=Array.isArray(event.data.openStages)?event.data.openStages:openStages;stageTeacher=event.data.teacher===true;drawingAllowed=event.data.drawingAllowed!==false;window.dispatchEvent(new Event('grade1-drawing-permission'));refreshStageLock()});
+function stagePermitted(){return stageTeacher||(openStages.includes(Math.min(9,step+1))&&(pendingStage===null||openStages.includes(pendingStage)))}
+function refreshStageLock(){
+ const panel=document.getElementById('stage-lock-note');if(!panel)return;
+ const permitted=stagePermitted(),lockedStage=!openStages.includes(step+1)?step+1:(pendingStage??(step+1));
+ if(!permitted)cancelSettingPreview();panel.hidden=permitted;
+ panel.textContent=lockedStage+'단계가 잠겨 있어요. 적은 내용은 그대로예요. 선생님이 열어 주시면 이어서 만들 수 있어요.';
+ const conversation=document.getElementById('conversation');conversation.inert=false;
+ const tools=document.getElementById('stage-tools');
+ [...conversation.querySelectorAll('button,input[type=range],select'),...tools.querySelectorAll('button')].forEach(n=>{
+  if(!permitted){if(n.dataset.stageWasDisabled===undefined)n.dataset.stageWasDisabled=String(n.disabled);n.disabled=true;}
+  else if(n.dataset.stageWasDisabled!==undefined){
+   // lock() already records in-flight/sent controls. Do not turn a temporary
+   // working flag into a permanent disabled state when the teacher reopens.
+   n.disabled=n.dataset.stageWasDisabled==='true'||n.dataset.sent==='true';delete n.dataset.stageWasDisabled;
+  }
+ });
+ tools.inert=false;
+ tools.querySelector('select').disabled=working;
+}
+window.addEventListener('message',event=>{if(event.source!==parent||event.origin!==location.origin||event.data?.channel!=='grade1-classroom')return;openStages=Array.isArray(event.data.openStages)?event.data.openStages:openStages;stageTeacher=event.data.teacher===true;drawingAllowed=event.data.drawingAllowed!==false;resolveStageState?.();window.dispatchEvent(new Event('grade1-drawing-permission'));if(document.getElementById('stage-tools'))updateStageTools();refreshStageLock()});
+if(parent!==window)parent.postMessage({channel:'grade1-stage-ready'},location.origin);
 const FREE_EDIT_LIMIT=10,freeModeNotice='고칠 단계에서 원하는 부분을 다시 고를 수 있어요. AI로 고칠 때는 남은 고치기 횟수를 함께 사용해요.';
 function titleContext(requests=customRequests){
  const labels={hero:'캐릭터',background:'배경',obstacle:'장애물',item:'선물',ability:'능력'};
@@ -24,6 +46,7 @@ function disableEarlierChoices(){document.querySelectorAll('.step-message,.stage
 function showFreeModeNotice(){disableEarlierChoices();if(!document.querySelector('.free-mode-notice'))say('',freeModeNotice).classList.add('free-mode-notice');}
 function canChooseStage(){
  if(!stagePermitted()){refreshStageLock();return false}
+ pendingStage=null;
  const saved=!freeMode?window.restoreClassroomPractice():null;
  if(saved?.freeMode){step=saved.step;freeMode=true;freeEditsUsed=Math.max(freeEditsUsed,saved.freeEditsUsed||0);selectedChoices=saved.choices||selectedChoices;customRequests=saved.requests||customRequests;practiceCompleted=saved.complete===true;preview(saved.html);}
  if(!freeMode)return true;showFreeModeNotice();return false;
@@ -115,10 +138,11 @@ function previewSetting(config){if(!modularProject||classroomPracticeHidden)retu
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelSettingPreview()});
 window.addEventListener('pagehide',cancelSettingPreview);
 function choice(icon,label,fn){const b=btn('',fn),s=node('span',icon,'choice-icon');s.setAttribute('aria-hidden','true');b.append(s,node('span',label,'choice-label'));b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-pressed','false');return b}
-function next(previousCharacterActions = null){
+function next(previousCharacterActions = null,initial=false){
+ pendingStage=null;
  cancelSettingPreview();
  furthestStage=Math.max(furthestStage,step);updateStageTools();refreshStageLock();
- if(!canChooseStage())return;
+ if(!initial&&!canChooseStage())return;
  rememberPractice();
  if(step>=8){customPicker();return}
  $('progress').textContent=`${step+1} / 9 단계`;
@@ -140,7 +164,10 @@ function next(previousCharacterActions = null){
  }
  reveal(a);
 }
-function advanceStage(){
+function advanceStage(controls){
+ const target=stageReturn??(step+1),requestedStage=Math.min(9,target+1);
+ if(!stageTeacher&&(!openStages.includes(step+1)||!openStages.includes(requestedStage))){pendingStage=requestedStage;refreshStageLock();return;}
+ if(controls)lock(controls);pendingStage=null;
  if(stageReturn!==null){step=stageReturn;stageReturn=null;practiceCompleted=true;rememberPractice();updateStageTools();refreshStageLock();say('단계 수정을 마쳤어요','다른 단계의 설정은 그대로예요. 다시 저장하기로 게시판에도 반영해 주세요.');freeForm();return;}
  step++;next();
 }
@@ -152,9 +179,10 @@ function restorePreviousGame(){
 function updateStageTools(){
  let tools=document.getElementById('stage-tools');if(!tools){tools=node('div',null,'stage-tools');tools.id='stage-tools';$('conversation').before(tools);const notice=node('p',null,'stage-lock-note');notice.id='stage-lock-note';notice.setAttribute('role','status');tools.before(notice);}
  tools.replaceChildren();const choose=node('select');choose.setAttribute('aria-label','고칠 단계');const first=node('option','단계 고르기');first.value='';choose.append(first);for(let i=0;i<=Math.min(8,practiceCompleted?8:furthestStage);i++){const o=node('option',(i+1)+'단계 · '+(titles[i]||'내 생각 더하기'));o.value=String(i);o.disabled=!stageTeacher&&!openStages.includes(i+1);choose.append(o)}
- choose.disabled=working;choose.onchange=()=>{if(working||choose.value==='')return;const target=Number(choose.value);if(!stageTeacher&&!openStages.includes(target+1))return;if(freeMode||!modularProject){openWholeStageEditor(target);return;}stageReturn=practiceCompleted?8:null;step=target;disableEarlierChoices();next();};tools.append(choose);
+ choose.disabled=working;choose.onchange=()=>{if(working||choose.value==='')return;const target=Number(choose.value);if(!stageTeacher&&!openStages.includes(target+1))return;pendingStage=null;if(freeMode||!modularProject){openWholeStageEditor(target);return;}stageReturn=practiceCompleted?8:null;step=target;refreshStageLock();disableEarlierChoices();next();};tools.append(choose);
  const undo=btn('이전 게임으로 되돌리기',restorePreviousGame);undo.disabled=!previousRevision||working;tools.append(undo);
- const reset=btn('새로 만들기',()=>{if(working)return;reset.disabled=true;const confirm=btn('현재 게임 보관하고 새로 시작',async()=>{if(working)return;const before={html,step,complete:practiceCompleted,...practiceExtras()};await window.SherpaProject.init();freeMode=false;practiceCompleted=false;step=0;furthestStage=0;stageReturn=null;selectedChoices={};customRequests=[];preview(window.SherpaProject.buildGameHtml(window.SherpaProject.createProject()));keepPreviousGame(before);$('conversation').replaceChildren();rememberPractice();next();});const cancel=btn('취소',()=>updateStageTools());tools.append(confirm,cancel);});tools.append(reset);
+ const reset=btn('새로 만들기',()=>{if(working||!stagePermitted())return;reset.disabled=true;const confirm=btn('현재 게임 보관하고 새로 시작',async()=>{if(working||!stagePermitted())return;const before={html,step,complete:practiceCompleted,...practiceExtras()};await window.SherpaProject.init();freeMode=false;practiceCompleted=false;step=0;furthestStage=0;stageReturn=null;selectedChoices={};customRequests=[];preview(window.SherpaProject.buildGameHtml(window.SherpaProject.createProject()));keepPreviousGame(before);$('conversation').replaceChildren();rememberPractice();next();});const cancel=btn('취소',()=>updateStageTools());tools.append(confirm,cancel);refreshStageLock();});reset.disabled=working;tools.append(reset);
+ refreshStageLock();
 }
 function changeRequestWarning(text){
  const lifeRequest=/(목숨|생명|라이프|lives|life)/i.test(text),amounts=[...text.matchAll(/(?:목숨|생명|라이프|lives|life)(?:을|를|이|은|는|\s|:|=|총|최대|초기|수){0,10}(\d+)|(\d+)\s*개\s*(?:의\s*)?(?:목숨|생명|라이프|lives)/gi)].map(m=>Number(m[1]??m[2]));
@@ -165,6 +193,7 @@ function changeRequestWarning(text){
 function openWholeStageEditor(target){
  if(working||!Number.isInteger(target)||target<0||target>8||!stageTeacher&&!openStages.includes(target+1))return;
  const returnStep=practiceCompleted?8:(stageReturn??step);stageReturn=returnStep;step=target;
+ refreshStageLock();
  disableEarlierChoices();document.querySelectorAll('.whole-stage-editor,.free-edit-message,.custom-message').forEach(a=>lock(a));updateStageTools();
  const category=categories[target],a=say((target+1)+'단계 다시 고치기 · '+category[1],'원하는 새값을 골라 주세요. 지금 게임과 추가한 기능을 이어서 고쳐요. AI 수정에 성공하면 남은 고치기 1회를 사용해요.');a.classList.add('whole-stage-editor');
  a.append(node('p','남은 고치기 '+(FREE_EDIT_LIMIT-freeEditsUsed)+'번','free-edit-count'));
@@ -228,7 +257,7 @@ async function generate(request,message,controls,onSuccess,abilityOverride,proje
  return run();
 }
 async function generateChange(request,message,controls,onSuccess,abilityOverride,projectChange,slotIntent,generationOptions={}){
- if(working||!stagePermitted()||generationOptions.freeEdit&&freeEditsUsed>=FREE_EDIT_LIMIT)return;working=true;lock(controls);if(speech)speech.abort();$('conversation').append(node('div',message,'user'));
+ if(working||!stagePermitted()||generationOptions.freeEdit&&freeEditsUsed>=FREE_EDIT_LIMIT)return;working=true;lock(controls);updateStageTools();if(speech)speech.abort();$('conversation').append(node('div',message,'user'));
  const a=say('','코드 0줄 · AI 응답을 기다리고 있어요…'),p=a.querySelector('p'),controller=new AbortController();let timer;const startTimer=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(new DOMException('생성 시간 초과','TimeoutError')),180000)},cancel=btn('멈추기',()=>controller.abort());startTimer();a.append(cancel);
  $('busy').hidden=false;$('busy').textContent=p.textContent;$('status').textContent='AI가 수정 중';$('jump').disabled=$('restart').disabled=true;bottom();
  try{
@@ -298,7 +327,7 @@ function apply(icon,label,controls,redraw=false){
  generate(request,`${icon} ${label}${redraw?', 다시 만들어 주세요!':'! 이걸로 해볼래요.'}`,controls,a=>{
   const key={0:'hero',1:'background',2:'obstacle',5:'item'}[step];if(key){selectedChoices[key]=label;rememberPractice();}
   if(step===0){appendCharacterResultActions(a,actions=>{lock(actions);apply(icon,label,controls,true)});return}
-  const actions=node('div',null,'actions stage-result-actions');const chooseAgain={1:'배경',2:'장애물',5:'선물'}[step];if(chooseAgain)actions.append(btn('다른 '+chooseAgain+' 고르기',()=>{if(working||!canChooseStage())return;lock(actions);lock(controls,false);reveal(controls);controls.querySelector('button')?.focus({preventScroll:true})}));const setting=[3,4,7].includes(step);actions.append(btn(setting?'다시 설정하기':'다시 그리기',()=>{if(working||!canChooseStage())return;lock(actions);if(setting){lock(controls,false);reveal(controls);controls.querySelector('input,button')?.focus({preventScroll:true})}else apply(icon,label,controls,true)}),btn(step===7?'내 생각 더하기 →':'다음 단계 →',()=>{if(working)return;lock(actions);advanceStage()},'primary'));a.append(actions);
+  const actions=node('div',null,'actions stage-result-actions');const chooseAgain={1:'배경',2:'장애물',5:'선물'}[step];if(chooseAgain)actions.append(btn('다른 '+chooseAgain+' 고르기',()=>{if(working||!canChooseStage())return;lock(actions);lock(controls,false);reveal(controls);controls.querySelector('button')?.focus({preventScroll:true})}));const setting=[3,4,7].includes(step);actions.append(btn(setting?'다시 설정하기':'다시 그리기',()=>{if(working||!canChooseStage())return;lock(actions);if(setting){lock(controls,false);reveal(controls);controls.querySelector('input,button')?.focus({preventScroll:true})}else apply(icon,label,controls,true)}),btn(step===7?'내 생각 더하기 →':'다음 단계 →',()=>{if(working)return;advanceStage(actions)},'primary'));a.append(actions);
  },undefined,project=>window.SherpaProject.withConfig(project,step===3?{speedMultiplier:Number(label.replace('배',''))}:step===4?{initialLives:Number(label.replace('개',''))}:step===7?{soundPreset:label}:{}),modularSlotIntent(label,redraw));
 }
 function modularSlotIntent(label,redraw=false){
@@ -392,11 +421,12 @@ $('jump').onclick=()=>{$('game').contentWindow.postMessage({channel:'lounge-dino
 $('download').onclick=()=>{if(!html)return;let owner=document;try{if(parent!==window&&parent.location.origin===location.origin)owner=parent.document}catch{}const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'})),a=owner.createElement('a');a.href=url;a.download='나의_공룡게임.html';a.hidden=true;owner.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 (async()=>{try{
  const response=await fetch('lesson-data.json');if(!response.ok)throw Error('수업 자료 로딩 실패');lesson=await response.json();for(const i of [5,6,7])options[i]=lesson.stages[i].questions[0].issues.map(o=>[o.icon,o.label]);
+ await initialStageState;
  const resumed=window.restoreClassroomPractice();
  const resumedKind=resumed?window.SherpaProject.inspectHtml(resumed.html).kind:null;
  initialGameHtml=lesson.game;
  if(!resumed||resumedKind==='modular'){await window.SherpaProject.init();initialGameHtml=window.SherpaProject.buildGameHtml(window.SherpaProject.createProject())}
- if(resumed){furthestStage=Math.max(resumed.step,resumed.furthestStage||0);step=resumed.step;freeMode=resumed.freeMode===true||/sherpa-free-project/.test(resumed.html);freeEditsUsed=Math.max(0,Math.min(FREE_EDIT_LIMIT,Number(resumed.freeEditsUsed)||0));selectedChoices=resumed.choices||{};customRequests=Array.isArray(resumed.requests)?resumed.requests:[];practiceCompleted=resumed.complete===true;preview(resumed.html);if(resumed.complete){complete({restored:true});return}if(freeMode){showFreeModeNotice();customPicker();return}}else preview(initialGameHtml);if(new URLSearchParams(location.search).get('course')==='1'){next();return}
+ if(resumed){furthestStage=Math.max(resumed.step,resumed.furthestStage||0);step=resumed.step;freeMode=resumed.freeMode===true||/sherpa-free-project/.test(resumed.html);freeEditsUsed=Math.max(0,Math.min(FREE_EDIT_LIMIT,Number(resumed.freeEditsUsed)||0));selectedChoices=resumed.choices||{};customRequests=Array.isArray(resumed.requests)?resumed.requests:[];practiceCompleted=resumed.complete===true;preview(resumed.html);if(resumed.complete){complete({restored:true});return}if(freeMode){showFreeModeNotice();customPicker();return}}else preview(initialGameHtml);if(new URLSearchParams(location.search).get('course')==='1'){next(null,true);refreshStageLock();return}
  const a=say('우리 함께 게임을 만들어요!','먼저 미리보기에서 공룡게임을 해봐요. 준비되면 아래 버튼을 눌러요.');a.append(btn('주인공 바꾸러 가기 →',()=>{lock(a);next()},'primary'));
 }catch{say('수업을 불러오지 못했어요','로컬 서버를 확인하고 새로고침해 주세요.')}})();
 
@@ -416,8 +446,7 @@ function appendCharacterChoices(grid, previousActions) {
     // A restored first step may already contain a successfully changed hero.
     grid.append(choice('✓', '지금 캐릭터로 다음 단계', () => {
       if (working) return;
-      lock(grid);
-      advanceStage();
+      advanceStage(grid);
     }));
   }
 }
@@ -435,8 +464,7 @@ function appendCharacterResultActions(article, redraw) {
     }),
     btn('다음 단계 →', () => {
       if (working) return;
-      lock(actions);
-      advanceStage();
+      advanceStage(actions);
     }, 'primary')
   );
   article.append(actions);
@@ -647,7 +675,7 @@ function appendAbilityActions(result, controls, selected) {
     }),
     btn('다음 단계 →', () => {
       if (working) return;
-      lock(actions); advanceStage();
+      advanceStage(actions);
     }, 'primary')
   );
   result.append(actions); reveal(result);

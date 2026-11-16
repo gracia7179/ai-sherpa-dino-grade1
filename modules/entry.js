@@ -149,7 +149,8 @@ async function handleClassroom(request, env, slides2, now = Date.now()) {
       if (!["class", "public"].includes(boardVisibility)) return json({ error: "\uAC8C\uC2DC\uD310 \uACF5\uAC1C \uBC94\uC704\uB97C \uACE8\uB77C \uC8FC\uC138\uC694." }, 400);
       for (let attempt = 0; attempt < 5; attempt++) {
         const code2 = generateClassroomCode();
-        const result = await db.prepare("INSERT OR IGNORE INTO classrooms (code,name,created_at,open_mask,revision,board_visibility) SELECT ?1,?2,(SELECT MAX(?3,COALESCE(MAX(created_at),0)+1) FROM classrooms),1,1,?4 WHERE (SELECT COUNT(*) FROM classrooms WHERE deleted_at IS NULL)<1000").bind(code2, name, now, boardVisibility).run();
+        // New rooms: all 6 pages and all 9 stages open; existing rows are unchanged.
+        const result = await db.prepare("INSERT OR IGNORE INTO classrooms (code,name,created_at,open_mask,revision,board_visibility) SELECT ?1,?2,(SELECT MAX(?3,COALESCE(MAX(created_at),0)+1) FROM classrooms),65535,1,?4 WHERE (SELECT COUNT(*) FROM classrooms WHERE deleted_at IS NULL)<1000").bind(code2, name, now, boardVisibility).run();
         if (result.meta.changes) {
           const room2 = await db.prepare("SELECT * FROM classrooms WHERE code=?1").bind(code2).first();
           return json(roomState(room2, slides2, true), 201);
@@ -195,6 +196,7 @@ async function handleClassroom(request, env, slides2, now = Date.now()) {
       if (!Number.isInteger(input.maxPage) || input.maxPage < 1 || input.maxPage > slides2.length) return json({ error: "\uC62C\uBC14\uB978 \uD398\uC774\uC9C0\uB97C \uACE8\uB77C \uC8FC\uC138\uC694." }, 400);
       expression = "(open_mask & ~63) | ?1";
       value = (1 << input.maxPage) - 1;
+      if (input.openAllStages === true) value |= 65472;
     }
     await db.prepare("UPDATE classrooms SET open_mask=" + expression + ",revision=revision+1 WHERE code=?2 AND deleted_at IS NULL").bind(value, code).run();
     const updated = await db.prepare("SELECT * FROM classrooms WHERE code=?1 AND deleted_at IS NULL").bind(code).first();
