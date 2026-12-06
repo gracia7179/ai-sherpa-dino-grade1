@@ -49,7 +49,11 @@
     aborted(signal);
     const body = JSON.stringify(payload);
     if (body.length > 20000) fail();
-    const response = await fetch('/api/game', {method:'POST', headers:{'Content-Type':'application/json'}, body, signal});
+    const response = await fetch('/api/game', {method:'POST', headers:{'Content-Type':'application/json','X-Classroom-Code':typeof location==='undefined'?'':new URLSearchParams(location.search).get('room')||''}, body, signal});
+    if (response.status === 403) {
+      const data = await response.json().catch(() => ({}));
+      throw Object.assign(Error(data.error || '선생님이 알려 준 수업 코드로 들어와야 AI를 쓸 수 있어요.'), {status:403,code:data.code || 'AI_ROOM_REQUIRED'});
+    }
     if (!response.ok || !response.body) { await response.body?.cancel(); throw Error('receive-http-'+response.status); }
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let raw = '', pending = '', done = false, finish = '', usage = null, lastNotify = 0, bytes = 0;
@@ -138,7 +142,7 @@
       } catch (error) {
         aborted(signal);
         if(error.code!=='UNSUPPORTED_CHANGE'&&(candidate?.slot||payload.slot))diagnose({...intent,slot:candidate?.slot||payload.slot},stage,error,attempt);
-        if (error.code === 'UNSUPPORTED_CHANGE' || attempt === 1 || payload.mode === 'route') throw error;
+        if (error.status === 403 || error.code === 'UNSUPPORTED_CHANGE' || attempt === 1 || payload.mode === 'route') throw error;
         payload = {...payload,retry:true};
         onProgress?.(0,0);
       }
@@ -163,6 +167,7 @@
         return {slot:intent.slot,draft:checked.pixel,intent};
       } catch (error) {
         aborted(signal);
+        if (error.status === 403) throw error;
         if (attempt === 1) fail();
         payload = {...payload,retry:true};
         onProgress?.(0,0);
@@ -199,6 +204,7 @@
         return {slot:candidate.slot,draft:checked.pixel,source:candidate.code,style:candidate.obstacleStyle,intent};
       } catch(error) {
         aborted(signal);
+        if(error.status===403)throw error;
         diagnose(intent,error.stage||stage,error,attempt);
         if(attempt===1)throw Object.assign(Error('잘 안 됐어요. 다시 해봐요.'),{cause:error,stage:error.stage||stage,originalMessage:error.message});
         payload={...payload,retry:true};onProgress?.(0,0);

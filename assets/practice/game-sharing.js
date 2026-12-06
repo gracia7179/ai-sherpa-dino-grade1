@@ -29,7 +29,8 @@ function classroomBoardUrl(path,work){const url=new URL(path,location.origin),ro
  window.requestClassroomGameTitle=async function(summary,characterName){
   const name=(characterName||'공룡').replace(/[^가-힣a-zA-Z0-9 ]/g,'').trim().slice(0,8)||'공룡',fallback='나의 '+name+' 게임';
   try{
-   const response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'title',summary:(summary||'캐릭터: '+name).slice(0,2000)}),signal:AbortSignal.timeout(30000)});
+   const response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json','X-Classroom-Code':typeof location==='undefined'?'':new URLSearchParams(location.search).get('room')||''},body:JSON.stringify({mode:'title',summary:(summary||'캐릭터: '+name).slice(0,2000)}),signal:AbortSignal.timeout(30000)});
+   if(response.status===403){const data=await response.json().catch(()=>({}));throw Object.assign(Error(data.error||'선생님이 알려 준 수업 코드로 들어와야 AI를 쓸 수 있어요.'),{status:403,code:data.code||'AI_ROOM_REQUIRED'})}
    if(!response.ok)throw Error('title response');
    const source=await response.text();let raw='',finished=false;
    for(const line of source.split(/\r?\n/)){
@@ -40,7 +41,7 @@ function classroomBoardUrl(path,work){const url=new URL(path,location.origin),ro
    const title=raw.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g,'').trim();
    if(!finished||!title||[...title].length>15||!/[가-힣]/.test(title)||/[^가-힣a-zA-Z0-9 ]/.test(title))return fallback;
    generatedTitle={title,proof:response.headers.get('X-Sherpa-Title-Proof')};return title;
-  }catch{return fallback}
+  }catch(error){if(error.status===403)throw error;return fallback}
  };
  window.autoPublishClassroomGame=async function(gameHtml,context=titleContext()){
   if(!client.enabled)return null;
@@ -106,6 +107,6 @@ function classroomBoardUrl(path,work){const url=new URL(path,location.origin),ro
   dialog.showModal();input.focus();
   if(saved||rejected){titlePending=false;submit.disabled=Boolean(missingSavedGame);if(rejected)showNameError(rejected);return;}
   submit.disabled=true;
-  const context=titleContext();window.requestClassroomGameTitle(context.summary,context.characterName).then(title=>{if(current!==dialog)return;if(!titleEdited)input.value=title;titlePending=false;submit.disabled=Boolean(client.current()&&missingSavedGame)});
+  const context=titleContext();window.requestClassroomGameTitle(context.summary,context.characterName).then(title=>{if(current!==dialog)return;if(!titleEdited)input.value=title;titlePending=false;submit.disabled=Boolean(client.current()&&missingSavedGame)}).catch(error=>{if(current!==dialog)return;titlePending=false;submit.disabled=true;status.textContent=error.message});
  };
 })();

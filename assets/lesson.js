@@ -85,6 +85,8 @@ function render(){
  const visible=allowed(page);pages.forEach((el,i)=>el.hidden=!(visible&&i+1===page));$('waiting').hidden=visible;
  if(!visible&&!unavailable){$('waiting-message').textContent=openPages.length?'이 페이지는 잠겨 있어요. 선생님이 열 때까지 기다리거나 아래에서 열린 페이지를 골라요.':'선생님이 페이지를 열면 시작할 수 있어요.';const choices=$('waiting-pages');choices.replaceChildren();for(const n of openPages){const button=document.createElement('button');button.type='button';button.textContent=n+'쪽';button.onclick=()=>{page=n;savePage();render()};choices.append(button)}}
  $('page-counter').textContent=visible?page+' / '+pages.length:'대기 중';$('previous').disabled=neighboring(-1)===null;$('next').disabled=neighboring(1)===null;
+ // 학생 화면: 위·아래 줄을 숨기고 양옆 작은 화살표로만 쪽을 넘긴다.
+ document.body.classList.toggle('student-view',!!code&&!wantTeacher&&!unavailable);$('side-previous').disabled=$('previous').disabled;$('side-next').disabled=$('next').disabled;$('side-counter').textContent=visible?page+'/'+pages.length:'';
  document.body.classList.toggle('practice-active',visible&&page===5);$('teacher-tools').hidden=!teacher;
  $('show-survey-qr').hidden=!teacher;
  $('show-room-qr').hidden=!teacher||unavailable;
@@ -97,7 +99,7 @@ function render(){
  sendPractice(visible&&page===5);showBoard(visible&&page===6);document.title=(visible?pages[page-1].getAttribute('aria-label'):'수업 대기')+' · AI 셰르파';
 }
 function move(direction){const target=neighboring(direction);if(target===null)return;page=target;savePage();render()}
-$('previous').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+$('previous').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('side-previous').onclick=()=>move(-1);$('side-next').onclick=()=>move(1);
 $('jump').onclick=()=>{$('demo-game').contentWindow.postMessage({channel:'lounge-dino',command:'tap'},'*');$('demo-game').focus()};$('restart').onclick=()=>{$('demo-game').src='/original-game.html'};
 window.addEventListener('message',e=>{if(e.source===$('demo-game').contentWindow&&e.data?.channel==='lounge-dino'&&[-1,1].includes(e.data.navigate))move(e.data.navigate)});
 window.addEventListener('keydown',e=>{if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(e.target.tagName))return;if(page===4&&['Space','ArrowUp','ArrowDown'].includes(e.code)){$('demo-game').contentWindow.postMessage({channel:'lounge-dino',code:{Space:32,ArrowUp:38,ArrowDown:40}[e.code],down:true},'*');e.preventDefault();return}if(e.code==='ArrowRight'){e.preventDefault();move(1)}if(e.code==='ArrowLeft'){e.preventDefault();move(-1)}});
@@ -120,7 +122,13 @@ window.releaseLessonDuck=window.bindDinoDuck($('duck'),$('demo-game'));
 window.closeLessonExpand=window.bindGameExpand(document.querySelector('[data-page="4"]'),$('expand-game'));
 window.addEventListener('message',event=>{if(event.source===practiceFrame?.contentWindow&&event.origin===location.origin&&event.data?.channel==='grade1-expand')document.body.classList.toggle('practice-expanded',event.data.active===true&&page===5&&allowed(page))});
 window.addEventListener('message',event=>{if(event.source===practiceFrame?.contentWindow&&event.origin===location.origin&&event.data?.channel==='grade1-stage-ready')sendPractice(allowed(page)&&page===5)});
-render();if(code&&!unavailable){refresh();const timer=setInterval(refresh,1500);window.addEventListener('pagehide',()=>clearInterval(timer),{once:true})}
+render();
+// 수업 상태 확인: 학생 화면은 선생님이 쪽·단계를 열고 잠근 것을 빨리 보도록 1.5초 그대로,
+// 선생님 화면은 자기 변경을 바로 다시 읽으므로(changePages) 5초. 화면이 숨겨지면 멈추고, 다시 보이면 즉시 한 번 읽고 재개.
+const pollMs=wantTeacher?5000:1500;let pollTimer=null;
+function stopPolling(){clearInterval(pollTimer);pollTimer=null}
+function startPolling(){if(pollTimer!==null||document.hidden)return;refresh();pollTimer=setInterval(refresh,pollMs)}
+if(code&&!unavailable){startPolling();document.addEventListener('visibilitychange',()=>document.hidden?stopPolling():startPolling());window.addEventListener('pagehide',stopPolling);window.addEventListener('pageshow',startPolling)}
 
 if(navigator.maxTouchPoints>0)document.documentElement.classList.add('grade1-touch');
 

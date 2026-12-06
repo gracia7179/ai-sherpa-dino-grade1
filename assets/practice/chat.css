@@ -1,7 +1,7 @@
 :root{color-scheme:light;--navy:#102c53;--muted:#647e9f;--blue:#1868b8;--line:#d8ebfc;--green:#209e58;--green-dark:#147e43;--green-soft:#e4f6e3;--radius:26px}
 *{box-sizing:border-box}
 html{height:100%}
-body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:12px 20px 18px;color:var(--navy);background:linear-gradient(135deg,#e0f3ff,#eaf6ff 60%,#e0f2ff);font-family:'Noto Sans KR','Malgun Gothic',sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:12px 20px 18px;color:var(--navy);background:linear-gradient(135deg,#e0f3ff,#eaf6ff 60%,#e0f2ff);font-family:system-ui, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}
 button{cursor:pointer;font:inherit;font-weight:700;color:var(--navy);background:#fff;border:2px solid var(--line);border-radius:16px;padding:12px 18px;min-height:48px;touch-action:manipulation;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s}
 button:hover:not(:disabled){background:#f1f8ff;border-color:#9ac8ed}
 button:active:not(:disabled){transform:translateY(2px)}
@@ -80,3 +80,14 @@ iframe{display:block;width:100%;height:100%;border:0;background:#fafaf7}
 @media(max-height:680px) and (min-width:1101px){.topbar{min-height:56px}main{margin-top:12px}.chat-heading{min-height:50px;padding-top:10px}.grid button{min-height:94px}.step-message h2{font-size:27px}.screen{overflow:auto}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .stage-tools{display:flex;flex-wrap:wrap;gap:6px;padding:8px;flex:none}.stage-tools select,.stage-tools button{font:600 13px system-ui;min-height:44px;max-width:100%;padding:6px 10px}.stage-lock-note{margin:8px;padding:12px;border:2px solid #dab66b;border-radius:10px;background:#fff4d7;font-size:17px}.stage-lock-note[hidden]{display:none}
+/* 단계 고르기: 드롭박스 대신 1~9 번호 줄. */
+.stage-tools{align-items:center;width:100%;max-width:724px;margin:0 auto;padding:12px 16px 8px}
+.stage-steps{flex:1 1 100%;display:flex;justify-content:space-between;align-items:center;gap:4px;position:relative}
+.stage-steps:before{content:'';position:absolute;left:16px;right:16px;top:50%;border-top:3px solid #d8ebfc}
+.stage-tools .stage-step{position:relative;flex:0 1 44px;min-width:0;min-height:0;aspect-ratio:1;padding:0;border-radius:50%;font:800 17px system-ui,sans-serif;display:grid;place-items:center;background:#e4f6e3;border:2px solid #7cc98f;color:#147e43}
+.stage-tools .stage-step.ahead,.stage-tools .stage-step.locked{background:#eef1f4;border-color:#cfd6dd;color:#8a96a3}
+.stage-tools .stage-step.current{background:#209e58;border-color:#147e43;color:#fff;transform:scale(1.15);box-shadow:0 0 0 4px #c9ecd0}
+.stage-tools .stage-step.locked:after{content:'🔒';position:absolute;right:-6px;top:-9px;font-size:13px}
+.stage-tools .stage-step:disabled{opacity:1}
+.stage-current{flex:1 1 100%;margin:10px 0 2px;text-align:center;font-size:18px;font-weight:800;color:var(--navy);line-height:1.3}
+#chat-panel:has(#stage-tools) .chat-heading{display:none}

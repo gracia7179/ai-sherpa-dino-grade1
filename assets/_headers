@@ -1,0 +1,11 @@
+# Fixed-name artwork is cached for one day, so a replaced image reaches tablets within a day.
+# Unhashed HTML, JS, CSS and JSON keep Cloudflare revalidation defaults.
+# Worker-rendered lesson/entry HTML keeps its existing no-store response.
+/*.png
+  Cache-Control: public, max-age=86400
+
+/*.webp
+  Cache-Control: public, max-age=86400
+
+/*.gif
+  Cache-Control: public, max-age=86400

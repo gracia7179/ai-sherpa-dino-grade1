@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const origin='https://ai-sherpa-dino-grade1.yoon2566.workers.dev',code='786532',report={origin,code,readOnly:true,checks:[]};
 const check=(name,data)=>{report.checks.push({name,pass:true,...data});console.log('PASS '+name)};
 (async()=>{
- for(const file of ['lesson.js','practice/chat.js','practice/error-report.js','practice/modular/engine.js','practice/grade1-pixel.js','lesson-font.woff2']){
+ for(const file of ['lesson.js','practice/chat.js','practice/error-report.js','practice/modular/engine.js','practice/grade1-pixel.js']){
   const response=await fetch(origin+'/'+file);assert.equal(response.status,200);const bytes=Buffer.from(await response.arrayBuffer()),local=fs.readFileSync(path.join(__dirname,'../assets',file));assert.equal(createHash('sha256').update(bytes).digest('hex'),createHash('sha256').update(local).digest('hex'));check('운영 파일 일치: '+file,{bytes:bytes.length});
  }
  const first=await fetch(origin+'/api/classroom/'+code),room=await first.json();assert.equal(first.status,200);assert(Array.isArray(room.openStages));assert.equal(typeof room.drawingAllowed,'boolean');check('기존 TEST반 호환과 신규 단계·그림판·타이머 필드',{openStages:room.openStages,drawingAllowed:room.drawingAllowed,autoLockAt:room.autoLockAt});

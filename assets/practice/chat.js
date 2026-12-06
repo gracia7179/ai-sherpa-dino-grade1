@@ -21,7 +21,7 @@ function refreshStageLock(){
  panel.textContent=lockedStage+'단계가 잠겨 있어요. 적은 내용은 그대로예요. 선생님이 열어 주시면 이어서 만들 수 있어요.';
  const conversation=document.getElementById('conversation');conversation.inert=false;
  const tools=document.getElementById('stage-tools');
- [...conversation.querySelectorAll('button,input[type=range],select'),...tools.querySelectorAll('button')].forEach(n=>{
+ [...conversation.querySelectorAll('button,input[type=range],select'),...tools.querySelectorAll('button:not(.stage-step)')].forEach(n=>{
   if(!permitted){if(n.dataset.stageWasDisabled===undefined)n.dataset.stageWasDisabled=String(n.disabled);n.disabled=true;}
   else if(n.dataset.stageWasDisabled!==undefined){
    // lock() already records in-flight/sent controls. Do not turn a temporary
@@ -30,7 +30,7 @@ function refreshStageLock(){
   }
  });
  tools.inert=false;
- tools.querySelector('select').disabled=working;
+ tools.querySelectorAll('.stage-step').forEach(b=>{b.disabled=working||b.dataset.blocked==='true'});
 }
 window.addEventListener('message',event=>{if(event.source!==parent||event.origin!==location.origin||event.data?.channel!=='grade1-classroom')return;openStages=Array.isArray(event.data.openStages)?event.data.openStages:openStages;stageTeacher=event.data.teacher===true;drawingAllowed=event.data.drawingAllowed!==false;resolveStageState?.();window.dispatchEvent(new Event('grade1-drawing-permission'));if(document.getElementById('stage-tools'))updateStageTools();refreshStageLock()});
 if(parent!==window)parent.postMessage({channel:'grade1-stage-ready'},location.origin);
@@ -57,6 +57,8 @@ const titles=['누구로 바꿔볼까?','어디에서 달려볼까?','무엇을 
 const categories=[['🤖','주인공','주인공을 파란 용으로 바꿔 줘.'],['🌳','배경','배경을 구름 위의 성으로 바꿔 줘.'],['🪨','장애물','장애물을 커다란 도넛으로 바꿔 줘.'],['🐇','속도','점수가 높아지면 조금씩 빨라지게 해 줘.'],['❤️','목숨','별을 5개 모으면 목숨을 하나 더 줘.'],['⭐','아이템','반짝이는 무지개 보석을 모으게 해 줘.'],['✨','특별 능력','버튼을 누르면 잠깐 하늘을 날게 해 줘.'],['🔔','효과음','점프하면 귀여운 삐용 소리가 나게 해 줘.'],['✏️','직접 적기','100점이 되면 축하 꽃가루가 나오게 해 줘.']];
 function node(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
 function btn(text,fn,cls){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b}
+// AI에게 보내는 글칸 바로 아래 개인정보 안내 한 줄.
+function privacyNote(){return node('p','이름·전화번호 같은 내 정보는 쓰지 마세요.','privacy-note')}
 function lock(root,value=true){root.querySelectorAll('button,input,textarea,select').forEach(n=>{const disabled=value||n.dataset.sent==='true';if(n.dataset.stageWasDisabled!==undefined){n.dataset.stageWasDisabled=String(disabled);n.disabled=true}else n.disabled=disabled})}
 function bottom(){const c=$('conversation');c.scrollTop=c.scrollHeight}
 function say(title,text){const a=node('article');if(title)a.append(node('h2',title));if(text)a.append(node('p',text));$('conversation').append(a);bottom();return a}
@@ -178,8 +180,15 @@ function restorePreviousGame(){
 }
 function updateStageTools(){
  let tools=document.getElementById('stage-tools');if(!tools){tools=node('div',null,'stage-tools');tools.id='stage-tools';$('conversation').before(tools);const notice=node('p',null,'stage-lock-note');notice.id='stage-lock-note';notice.setAttribute('role','status');tools.before(notice);}
- tools.replaceChildren();const choose=node('select');choose.setAttribute('aria-label','고칠 단계');const first=node('option','단계 고르기');first.value='';choose.append(first);for(let i=0;i<=Math.min(8,practiceCompleted?8:furthestStage);i++){const o=node('option',(i+1)+'단계 · '+(titles[i]||'내 생각 더하기'));o.value=String(i);o.disabled=!stageTeacher&&!openStages.includes(i+1);choose.append(o)}
- choose.disabled=working;choose.onchange=()=>{if(working||choose.value==='')return;const target=Number(choose.value);if(!stageTeacher&&!openStages.includes(target+1))return;pendingStage=null;if(freeMode||!modularProject){openWholeStageEditor(target);return;}stageReturn=practiceCompleted?8:null;step=target;refreshStageLock();disableEarlierChoices();next();};tools.append(choose);
+ // 단계 고르기: 1~9 번호 줄. 지금 단계는 진하게, 갈 수 있는 단계는 연하게, 잠겼거나 아직 안 간 단계는 회색.
+ tools.replaceChildren();const steps=node('div',null,'stage-steps');steps.setAttribute('role','group');steps.setAttribute('aria-label','고칠 단계');
+ const reached=Math.min(8,practiceCompleted?8:furthestStage),finished=practiceCompleted&&stageReturn===null;
+ for(let i=0;i<=8;i++){
+  const name=titles[i]||'내 생각 더하기',open=stageTeacher||openStages.includes(i+1),current=!finished&&i===step,b=node('button',String(i+1),'stage-step '+(!open?'locked':i>reached?'ahead':current?'current':'reachable'));
+  b.type='button';b.dataset.blocked=String(!open||i>reached);b.disabled=working||!open||i>reached;b.setAttribute('aria-label',(i+1)+'단계 · '+name+(!open?' (잠김)':i>reached?' (아직)':''));if(current)b.setAttribute('aria-current','step');
+  b.onclick=()=>{if(working||i>reached)return;if(!stageTeacher&&!openStages.includes(i+1))return;pendingStage=null;if(freeMode||!modularProject){openWholeStageEditor(i);return;}stageReturn=practiceCompleted?8:null;step=i;refreshStageLock();disableEarlierChoices();next();};steps.append(b);
+ }
+ tools.append(steps,node('p',finished?'완성! 번호를 누르면 그 단계를 다시 고쳐요':(step+1)+'단계 · '+(titles[step]||'내 생각 더하기'),'stage-current'));
  const undo=btn('이전 게임으로 되돌리기',restorePreviousGame);undo.disabled=!previousRevision||working;tools.append(undo);
  const reset=btn('새로 만들기',()=>{if(working||!stagePermitted())return;reset.disabled=true;const confirm=btn('현재 게임 보관하고 새로 시작',async()=>{if(working||!stagePermitted())return;const before={html,step,complete:practiceCompleted,...practiceExtras()};await window.SherpaProject.init();freeMode=false;practiceCompleted=false;step=0;furthestStage=0;stageReturn=null;selectedChoices={};customRequests=[];preview(window.SherpaProject.buildGameHtml(window.SherpaProject.createProject()));keepPreviousGame(before);$('conversation').replaceChildren();rememberPractice();next();});const cancel=btn('취소',()=>updateStageTools());tools.append(confirm,cancel);refreshStageLock();});reset.disabled=working;tools.append(reset);
  refreshStageLock();
@@ -223,7 +232,7 @@ function openWholeStageEditor(target){
   },undefined,undefined,undefined,{forceWhole:true,freeEdit:true,stageTarget:target,summaryRequest:summary});
  },'primary');apply.disabled=freeEditsUsed>=FREE_EDIT_LIMIT;
  actions.append(apply,btn('고치지 않고 돌아가기',()=>{if(working)return;lock(a);step=returnStep;stageReturn=null;updateStageTools();refreshStageLock();if(practiceCompleted)freeForm();else customPicker()}));
- a.append(input,help,actions);refreshStageLock();$('progress').textContent=(target+1)+'단계 · 원하는 새값';reveal(a);
+ a.append(input,privacyNote(),help,actions);refreshStageLock();$('progress').textContent=(target+1)+'단계 · 원하는 새값';reveal(a);
 }
 function finishPrompt(request){return request+'\n요청한 부분만 바꾸고 나머지 디자인과 이미 추가한 게임 기능은 보존해 줘. 현재 게임을 수정한 전체 HTML을 html 코드 블록으로 제공해 줘. 외부 파일 없이 Canvas, CSS, 인라인 SVG를 써 줘. 화면 크기에 맞게 게임 전체가 보이게 해 줘. 스페이스바와 터치 조작을 지원해 줘. 부모 메시지 {channel:"lounge-dino",command:"tap"}은 시작/점프, command:"restart"는 재시작으로 연결해 줘. 이벤트와 게임 루프를 중복 등록하지 마.'}
 function prompt(label){
@@ -281,7 +290,7 @@ async function generateChange(request,message,controls,onSuccess,abilityOverride
      nextProject=proposal.project;
     }else if(modularProject){nextProject=slotIntent?await window.SherpaSlotAI.apply(modularProject,slotIntent,controller.signal,progress):projectChange?projectChange(modularProject):modularProject}
    }catch(error){
-    if(controller.signal.aborted||slotIntent?.mode!=='route')throw error;
+    if(controller.signal.aborted||error.status===403||slotIntent?.mode!=='route')throw error;
     whole=true;nextProject=null;cancel.hidden=false;$('busy').hidden=false;startTimer();
    }
   }
@@ -298,7 +307,7 @@ async function generateChange(request,message,controls,onSuccess,abilityOverride
   freeMode=nextFreeMode;freeEditsUsed=nextCount;customRequests=requests;
   if(freeMode)showFreeModeNotice();
   p.textContent='바꿨어요! 미리보기에서 게임을 해봐요.';await onSuccess(a);
- }catch(e){console.error('[공룡3 생성 실패]',e);p.className='error';p.textContent=controller.signal.aborted?(controller.signal.reason?.name==='TimeoutError'?'시간이 오래 걸려요. 다시 해봐요.':'멈췄어요. 다시 골라 주세요.'):['MISSING_COLLECTIBLES','UNSUPPORTED_CHANGE','STAGE_LOCKED'].includes(e.code)?e.message:'잘 안 됐어요. 다시 해봐요.';lock(controls,false);$('status').textContent='이전 게임 유지';a.append(btn('입력으로 돌아가기',()=>reveal(controls)));if(e.code!=='STAGE_LOCKED'&&(!controller.signal.aborted||controller.signal.reason?.name==='TimeoutError'))window.showGameErrorReport(a,'generate')}
+ }catch(e){console.error('[공룡3 생성 실패]',e);p.className='error';p.textContent=controller.signal.aborted?(controller.signal.reason?.name==='TimeoutError'?'시간이 오래 걸려요. 다시 해봐요.':'멈췄어요. 다시 골라 주세요.'):(e.status===403||['MISSING_COLLECTIBLES','UNSUPPORTED_CHANGE','STAGE_LOCKED'].includes(e.code))?e.message:'잘 안 됐어요. 다시 해봐요.';lock(controls,false);$('status').textContent='이전 게임 유지';a.append(btn('입력으로 돌아가기',()=>reveal(controls)));if(e.code!=='STAGE_LOCKED'&&(!controller.signal.aborted||controller.signal.reason?.name==='TimeoutError'))window.showGameErrorReport(a,'generate')}
  finally{clearTimeout(timer);cancel.remove();working=false;$('busy').hidden=true;$('jump').disabled=$('restart').disabled=false;updateStageTools();refreshStageLock();bottom()}
 }
 function reviewPixelDraft(project,proposal,signal,extraOverrides={}){
@@ -414,7 +423,48 @@ function customForm(icon,label,example,isFree=false){
  },'primary'));
  if(!isFree)actions.append(btn('다른 부분 고르기',()=>{if(working)return;if(speech)speech.abort();lock(a);customPicker()}));
  const saveStatus=isFree?freeSaveStatus():null;if(isFree)actions.append(createFreeResaveButton(a,saveStatus));
- a.append(input,help,actions);if(saveStatus)a.append(saveStatus);refreshStageLock();reveal(a);
+ a.append(input,privacyNote(),help,actions);if(saveStatus)a.append(saveStatus);refreshStageLock();reveal(a);
+ keepActionsAboveKeyboard(input,actions);
+}
+// 터치 기기에서 화면 자판이 올라와도 '이렇게 바꾸기' 버튼 줄이 보이게 한다. 마우스 기기면 아무것도 하지 않는다.
+// 실습 화면은 수업 화면 안의 틀(iframe)에서 돌아서 이 창의 visualViewport는 자판을 모른다. 그래서 맨 위 창의 visualViewport로 자판을 알아낸다.
+// 자판이 올라와 있는 동안만 글칸을 두 줄 높이로 줄이고 아래 안내 줄을 숨겨서, 글칸 첫 줄과 버튼 줄이 함께 보이게 대화창을 올린다.
+function keepActionsAboveKeyboard(input,actions){
+ keepActionsAboveKeyboard.off?.();
+ if(!matchMedia('(pointer:coarse)').matches)return;
+ let host=window;try{if(window.top!==window&&window.top.visualViewport)host=window.top}catch{}
+ const vv=host.visualViewport;if(!vv)return;
+ const convo=$('conversation'),tip=document.querySelector('.chat-tip');let timers=[],shrunk=false;
+ const shrink=on=>{
+  if(on===shrunk)return;shrunk=on;
+  input.style.boxSizing=on?'border-box':'';input.style.minHeight=on?'0':'';input.style.height=on?'96px':'';
+  if(tip)tip.style.display=on?'none':'';
+ };
+ // 자판에 가리지 않고 실제로 보이는 세로 범위를 이 창의 좌표로 바꾼다.
+ const visible=()=>{
+  let top=0,scale=1;
+  if(host!==window){try{const r=window.frameElement.getBoundingClientRect();top=r.top;scale=r.height/window.innerHeight||1}catch{}}
+  return {top:(vv.offsetTop-top)/scale,bottom:(vv.offsetTop+vv.height-top)/scale};
+ };
+ const update=()=>{
+  if(!input.isConnected){off();return}
+  if(vv.scale>1.01)return; // 화면을 확대해 보는 중에는 건드리지 않는다.
+  const focused=document.activeElement===input,keyboard=host.innerHeight-vv.height>80;
+  shrink(focused&&keyboard);
+  if(!focused){convo.style.paddingBottom='';return}
+  // 글칸을 누른 동안에는 자판이 내려가도 버튼 줄이 대화창 안에 보이게 둔다.
+  const view=visible(),box=convo.getBoundingClientRect(),hidden=keyboard?Math.max(0,box.bottom-view.bottom):0;
+  convo.style.paddingBottom=hidden>0?'calc(16px + '+Math.ceil(hidden)+'px)':'';
+  const over=actions.getBoundingClientRect().bottom-(Math.min(box.bottom,view.bottom)-8);
+  if(over>0)convo.scrollTop+=Math.min(over,Math.max(0,input.getBoundingClientRect().top-Math.max(box.top,view.top)-8));
+ };
+ const later=()=>{timers.push(setTimeout(update,350),setTimeout(update,900))};
+ const off=()=>{
+  vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);input.removeEventListener('focus',later);window.removeEventListener('pagehide',off);
+  timers.forEach(clearTimeout);timers=[];shrink(false);convo.style.paddingBottom='';if(keepActionsAboveKeyboard.off===off)keepActionsAboveKeyboard.off=null;
+ };
+ vv.addEventListener('resize',update);vv.addEventListener('scroll',update);input.addEventListener('focus',later);window.addEventListener('pagehide',off);
+ keepActionsAboveKeyboard.off=off;
 }
 window.addEventListener('pagehide',()=>{if(speech)speech.abort()});
 $('jump').onclick=()=>{$('game').contentWindow.postMessage({channel:'lounge-dino',command:'tap'},'*');$('game').focus()};$('restart').onclick=()=>preview(html);

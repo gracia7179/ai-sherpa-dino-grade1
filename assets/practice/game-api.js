@@ -13,7 +13,7 @@ async function receiveGameHtml(payload,signal,onProgress=()=>{}){
   for(let attempt=0;attempt<2;attempt++){
     try{return await receiveGameHtmlOnce(payload,signal,onProgress)}catch(error){
       console.error('[공룡3 AI 응답 실패]',error);
-      if(signal?.aborted)throw error;
+      if(signal?.aborted||error.status===403)throw error;
       if(error.code!=='INCOMPLETE_HTML'||attempt===1){
         const friendly=Error('잘 안 됐어요. 다시 해봐요.',{cause:error});
         friendly.code=error.code;throw friendly;
@@ -24,12 +24,12 @@ async function receiveGameHtml(payload,signal,onProgress=()=>{}){
 }
 async function receiveGameHtmlOnce(payload,signal,onProgress=()=>{}){
     let raw='',finish='',done=false,lastNotify=0,usage=null;
-    let response;try{response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal})}catch(error){
+    let response;try{response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json','X-Classroom-Code':typeof location==='undefined'?'':new URLSearchParams(location.search).get('room')||''},body:JSON.stringify(payload),signal})}catch(error){
       if(signal?.aborted)throw error;
       if(typeof location!=='undefined'&&location.protocol==='file:')throw Error('AI 생성·수정은 수업 서버에서 사용할 수 있어요. http://127.0.0.1:8876/ 주소로 열어 주세요.');
       throw Error('수업 서버와 연결이 끊겼어요. 서버가 실행 중인지 확인한 뒤 다시 시도해 주세요. 기존 게임은 그대로 유지됩니다.');
     }
-    if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.error||'게임을 만들지 못했습니다. 다시 시도해 주세요.')}
+    if(!response.ok){const error=await response.json().catch(()=>({}));throw Object.assign(Error(error.error||'게임을 만들지 못했습니다. 다시 시도해 주세요.'),{status:response.status,code:error.code})}
     if(!response.body)throw Error('게임 코드가 도착하지 않았습니다. 다시 시도해 주세요.');
     const reader=response.body.getReader(),decoder=new TextDecoder();let pending='';
     function line(text){
