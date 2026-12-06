@@ -1,6 +1,5 @@
 {
-  "name": "ai-sherpa-dino-grade1",
-  "account_id": "82356ad65ade9e0a481f823ca538d437",
+  "name": "ai-sherpa-dino-grade1",   
   "main": "./modules/entry.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": [
