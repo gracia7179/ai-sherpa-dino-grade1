@@ -37,17 +37,17 @@
     {
       "binding": "CLASSROOM_DB",
       "database_name": "ai-sherpa-dino-grade1-data",
-      "database_id": "5d8c762a-3d66-4ce8-851e-18b373c9d695"
+      "database_id": "3d2be2fe-9c8d-405e-972b-3b2e5dccdd8b"
     },
     {
       "binding": "ARTWORK_DB",
       "database_name": "ai-sherpa-dino-artworks",
-      "database_id": "e23ecc9b-0b76-4cc8-8b8a-39ebc5f4c48a"
+      "database_id": "de659396-161f-4bac-8490-cd349ae141ab"
     },
     {
       "binding": "OTHER_CLASSROOM_DB",
       "database_name": "ai-sherpa-dino-classroom-data",
-      "database_id": "229a7b9d-3e99-4f0c-b1d7-1aa89041beae"
+      "database_id": "690e2b2c-7e04-4d9e-8cfd-fee623740c99"
     }
   ],
   "vars": {
